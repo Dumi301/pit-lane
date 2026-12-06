@@ -111,9 +111,36 @@ struct SettingsView: View {
                     Stepper("Pace check at \(s.wrappedValue.paceHour):00", value: s.paceHour, in: 6...23)
                     Stepper("Sunday recap at \(s.wrappedValue.recapHour):00", value: s.recapHour, in: 6...23)
                 }
-                Section("Blocking") { NavigationLink("Blocking test (probe)") { ProbeView() } }
+                Section("Blocking") {
+                    NavigationLink("Set up blocking") { BlockingSetupView() }
+                    NavigationLink("Screen Time probe (needs paid account)") { ProbeView() }
+                }
             }
             .navigationTitle("Settings")
         }
+    }
+}
+
+/// Free-account blocking = a Shortcuts automation. Screen Time API needs a paid team.
+struct BlockingSetupView: View {
+    private let steps = [
+        "Open Shortcuts → Automation → + → App.",
+        "Choose the apps to block (Instagram, TikTok…). Leave \"Is Opened\" ticked. Never pick Pit Lane.",
+        "Pick \"Run Immediately\" and turn off \"Notify When Run\". Tap Next → New Blank Automation.",
+        "Add action: Pit Lane → Blocked App Opened.",
+        "Add action: If → Result is true.",
+        "Inside the If, add: Open App → Pit Lane. Done.",
+    ]
+    var body: some View {
+        List {
+            Section("Steps") {
+                ForEach(steps.indices, id: \.self) { i in Text("\(i + 1). \(steps[i])") }
+            }
+            Section("How it works") {
+                Text("During a session, opening a blocked app is a warning the first time, a crash after that. Blocked apps also bounce you back here whenever you are behind on a weekly goal. Catch up and they open normally.")
+                Text("Want something stricter? The action returns true/false, so you can add your own steps after it.")
+            }
+        }
+        .navigationTitle("Set up blocking")
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct PitLaneApp: App {
-    @State private var store = Store()
+    @State private var store = Store.shared
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {

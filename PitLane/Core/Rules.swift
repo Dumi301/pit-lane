@@ -82,6 +82,12 @@ func pace(goalMinutes: Int, doneMinutes: Int, now: Date, calendar: Calendar = .c
     return Pace(doneMinutes: doneMinutes, expectedMinutes: Int(Double(goalMinutes) * fraction), goalMinutes: goalMinutes)
 }
 
+/// Shortcuts blocking: bounce out of blocked apps during a session, or any time a goal is
+/// "firm"-behind (deficit >= 15% of the week's goal). A nudge-level lag doesn't block.
+func shouldBlock(inSession: Bool, paces: [Pace]) -> Bool {
+    inSession || paces.contains { $0.tone >= .firm }
+}
+
 func paceMessage(category: String, pace p: Pace) -> String? {
     let done = hours(p.doneMinutes), goal = hours(p.goalMinutes), left = hours(max(0, p.goalMinutes - p.doneMinutes))
     switch p.tone {

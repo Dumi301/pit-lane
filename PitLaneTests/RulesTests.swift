@@ -25,6 +25,15 @@ struct GarageTests {
         #expect(g.buildMinutes == 0 && g.bikesBuilt == 1 && g.bestStreak == 1)
     }
 
+    @Test func blocksInSessionOrWhenFirmBehind() {
+        let onPace = Pace(doneMinutes: 300, expectedMinutes: 300, goalMinutes: 600)
+        let nudge = Pace(doneMinutes: 250, expectedMinutes: 300, goalMinutes: 600)   // 8% behind
+        let firm = Pace(doneMinutes: 150, expectedMinutes: 300, goalMinutes: 600)    // 25% behind
+        #expect(!shouldBlock(inSession: false, paces: [onPace, nudge]))
+        #expect(shouldBlock(inSession: false, paces: [onPace, firm]))
+        #expect(shouldBlock(inSession: true, paces: [onPace]))
+    }
+
     @Test func graceWarnsOnceThenCrashes() {
         #expect(violation(afterPrior: 0) == .warning)
         #expect(violation(afterPrior: 1) == .crash)

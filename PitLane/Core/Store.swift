@@ -45,6 +45,9 @@ struct AppState: Codable {
 
 @MainActor @Observable
 final class Store {
+    /// One instance per process: the app UI and BlockedAppOpenedIntent must share it.
+    static let shared = Store()
+
     private(set) var state: AppState
     /// Set when a session just ended, so the UI can ask for the one-line note.
     var lastEndedID: UUID?
@@ -69,6 +72,10 @@ final class Store {
         let start = weekStart(of: now)
         return state.sessions.filter { $0.categoryID == id && $0.outcome == .finished && $0.start >= start }
             .reduce(0) { $0 + $1.minutes }
+    }
+
+    func paces(now: Date = .now) -> [Pace] {
+        state.categories.map { pace(goalMinutes: $0.weeklyGoalMinutes, doneMinutes: doneMinutesThisWeek($0.id, now: now), now: now) }
     }
 
     // MARK: session lifecycle
