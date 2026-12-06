@@ -15,10 +15,22 @@
       "tintColor": "E63928",
       "category": "productivity",
       "appPermissions": {
-        "entitlements": ["com.apple.developer.family-controls"],
+        "entitlements": [
+          "com.apple.developer.family-controls"
+        ],
         "privacy": {}
       },
-      "versions": []
+      "versions": [
+        {
+          "version": "0.1.1",
+          "buildVersion": "1",
+          "date": "2026-12-06T14:16:19Z",
+          "localizedDescription": "Phase 1: probe — does FamilyControls survive a free-Apple-ID sideload?",
+          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.1/PitLane.ipa",
+          "size": 19748,
+          "minOSVersion": "26.0"
+        }
+      ]
     }
   ],
   "news": []
