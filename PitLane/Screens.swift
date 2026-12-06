@@ -7,7 +7,7 @@ struct GarageView: View {
         NavigationStack {
             List {
                 Section {
-                    BikeView(buildMinutes: g.buildMinutes).frame(height: 160)
+                    Bike3DView(buildMinutes: g.buildMinutes).frame(height: 160)
                     LabeledContent("On the stand", value: "\(g.partsDone)/4 parts")
                     LabeledContent("Next part", value: g.nextPart?.name ?? "—")
                 }

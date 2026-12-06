@@ -11,7 +11,7 @@ struct PitView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                BikeView(buildMinutes: store.state.garage.buildMinutes)
+                Bike3DView(buildMinutes: store.state.garage.buildMinutes)
                     .frame(height: 180)
                 if let a = store.state.active { running(a) } else { setup }
             }
