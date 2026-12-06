@@ -15,7 +15,8 @@ struct PitLaneApp: App {
                 .task {
                     guard !store.demo else { return }      // no permission alert over CI screenshots
                     Reminders.requestPermission()
-                    store.onChange = { Reminders.reschedule($0) }
+                    store.onChange = { [store] in Reminders.reschedule($0); LiveBridge.sync($0, store: store) }
+                    LiveBridge.sync(store.state, store: store)
                 }
         }
     }
