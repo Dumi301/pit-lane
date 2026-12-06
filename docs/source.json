@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.3",
-          "buildVersion": "3",
-          "date": "2026-12-06T15:05:20Z",
-          "localizedDescription": "Route B blocking: Shortcuts intent + setup guide; block when behind pace",
-          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.3/PitLane.ipa",
-          "size": 127971,
+          "version": "0.1.4",
+          "buildVersion": "4",
+          "date": "2026-12-06T16:09:03Z",
+          "localizedDescription": "3D bike: Blender-scripted sportbike (USDZ) shown with RealityKit",
+          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.4/PitLane.ipa",
+          "size": 174726,
           "minOSVersion": "26.0"
         }
       ]
