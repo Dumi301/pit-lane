@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Single source of truth for the marketing version (IPA + source.json must match exactly).
+  MARKETING: "0.1"
+
+jobs:
+  gate:
+    name: gate (build + unit tests)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"; xcodebuild -version
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build (+ tests when a test target exists)
+        run: |
+          set -o pipefail
+          ACTION=build; grep -q 'PitLaneTests:' project.yml && ACTION="build test"
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']))")
+          xcodebuild $ACTION -project PitLane.xcodeproj -scheme PitLane \
+            -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO
+
+  ipa:
+    name: ipa (ad-hoc signed with entitlements)
+    needs: [gate]
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+      - run: brew install xcodegen && xcodegen generate
+      - name: Archive (unsigned, device)
+        run: |
+          set -o pipefail
+          xcodebuild archive -project PitLane.xcodeproj -scheme PitLane -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/PitLane.xcarchive \
+            CI_BUILD_NUMBER=${{ github.run_number }} \
+            MARKETING_VERSION=${{ env.MARKETING }}.${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      - name: Embed entitlements (ad-hoc) + package IPA
+        # SideStore reads entitlements from the binary signature and asks Apple for them
+        # at install time; an unsigned binary carries none, which would fake a probe failure.
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/PitLane.xcarchive/Products/Applications/*.app build/Payload/
+          APP=$(ls -d build/Payload/*.app)
+          find "$APP" -name '*.appex' -print0 | while IFS= read -r -d '' X; do
+            E="Support/$(basename "$X" .appex).entitlements"; [ -f "$E" ] && codesign -f -s - --entitlements "$E" "$X" || codesign -f -s - "$X"
+          done
+          codesign -f -s - --entitlements Support/PitLane.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+          (cd build && zip -qr PitLane.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with: { name: PitLane-ipa, path: build/PitLane.ipa, if-no-files-found: error }
+
+  release:
+    name: release (GitHub Release + SideStore source)
+    needs: [ipa]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/download-artifact@v4
+        with: { name: PitLane-ipa, path: . }
+      - name: Release + update source.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_SUBJECT_RAW: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          RUN=${{ github.run_number }}; VER="${{ env.MARKETING }}.$RUN"; TAG="v$VER"
+          URL="https://github.com/${{ github.repository }}/releases/download/$TAG/PitLane.ipa"
+          SUBJ="$(printf '%s\n' "${COMMIT_SUBJECT_RAW:-release}" | head -1)"
+          gh release create "$TAG" PitLane.ipa --title "Pit Lane $VER" --notes "$SUBJ" --latest
+          IPA_VER=$(unzip -p PitLane.ipa 'Payload/*.app/Info.plist' | python3 -c "import plistlib,sys; print(plistlib.loads(sys.stdin.buffer.read())['CFBundleShortVersionString'])")
+          [ "$IPA_VER" = "$VER" ] || { echo "::error::IPA $IPA_VER != source $VER"; exit 1; }
+          jq --arg v "$VER" --arg b "$RUN" --arg d "$(date -u +%FT%TZ)" --arg u "$URL" \
+             --arg desc "$SUBJ" --argjson s "$(stat -c%s PitLane.ipa)" \
+             '.apps[0].versions = [{version:$v, buildVersion:$b, date:$d, localizedDescription:$desc, downloadURL:$u, size:$s, minOSVersion:"26.0"}]' \
+             docs/source.json > s.tmp && mv s.tmp docs/source.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/source.json && git commit -m "chore(release): source for $TAG [skip ci]" && git push origin HEAD:main

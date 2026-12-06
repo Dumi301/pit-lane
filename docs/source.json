@@ -1,0 +1,25 @@
+{
+  "name": "Pit Lane",
+  "identifier": "com.dumi.pitlane.source",
+  "subtitle": "Focus sessions with stakes.",
+  "iconURL": "https://raw.githubusercontent.com/Dumi301/pit-lane/main/docs/icon.png",
+  "tintColor": "E63928",
+  "apps": [
+    {
+      "name": "Pit Lane",
+      "bundleIdentifier": "com.dumi.pitlane.PitLane",
+      "developerName": "Dumi",
+      "subtitle": "Focus sessions with stakes.",
+      "localizedDescription": "Countdown focus sessions that build bikes in your garage. Open a blocked app and you crash.",
+      "iconURL": "https://raw.githubusercontent.com/Dumi301/pit-lane/main/docs/icon.png",
+      "tintColor": "E63928",
+      "category": "productivity",
+      "appPermissions": {
+        "entitlements": ["com.apple.developer.family-controls"],
+        "privacy": {}
+      },
+      "versions": []
+    }
+  ],
+  "news": []
+}
