@@ -141,7 +141,7 @@ struct PitView: View {
     @ViewBuilder private var breakButtons: some View {
         let left = store.pitStopsLeft()
         Button { store.startPass(.pitStop) } label: {
-            Label("Pit stop · \(left)", systemImage: "pause.circle").frame(maxWidth: .infinity)
+            Label("Pit · \(left)", systemImage: "pause.circle").frame(maxWidth: .infinity)
         }
         .disabled(left == 0)
         .accessibilityLabel("Pit stop, \(left) left today")
