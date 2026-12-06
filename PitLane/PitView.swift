@@ -134,6 +134,7 @@ struct PitView: View {
                 breakButtons
             }
             .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+            .lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 
@@ -175,6 +176,7 @@ struct PitView: View {
                 }
             }
             .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+            .lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 
