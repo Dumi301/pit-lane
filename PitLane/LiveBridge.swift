@@ -27,9 +27,8 @@ enum LiveBridge {
     }
 
     private static func syncActivity(_ s: AppState, store: Store) {
-        let current = Activity<SessionActivity>.activities.first
         guard let a = s.active else {
-            if let current { Task { await current.end(nil, dismissalPolicy: .immediate) } }
+            Task { await endAll() }
             return
         }
         let g = s.garage
@@ -37,12 +36,21 @@ enum LiveBridge {
             end: a.end, pausedLeft: s.pass != nil ? store.remaining(a) : nil, breakLabel: s.pass?.kind.label,
             stage: g.partsDone, partName: g.nextPart?.name ?? "Bodywork")
         let content = ActivityContent(state: state, staleDate: s.pass == nil ? a.end : nil)
-        if let current {
-            Task { await current.update(content) }
+        if !Activity<SessionActivity>.activities.isEmpty {
+            Task { await updateAll(content) }
         } else {
             let attrs = SessionActivity(bikeID: g.bike.id, bikeName: g.bike.model,
                                         goal: store.category(a.categoryID)?.name ?? "", minutes: a.minutes)
             _ = try? Activity.request(attributes: attrs, content: content)
         }
+    }
+
+    // Activity isn't Sendable: look it up and drive it off the main actor instead of capturing it.
+    nonisolated private static func endAll() async {
+        for act in Activity<SessionActivity>.activities { await act.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    nonisolated private static func updateAll(_ content: ActivityContent<SessionActivity.ContentState>) async {
+        for act in Activity<SessionActivity>.activities { await act.update(content) }
     }
 }
