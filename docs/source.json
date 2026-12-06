@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.1",
-          "buildVersion": "1",
-          "date": "2026-12-06T14:16:19Z",
-          "localizedDescription": "Phase 1: probe — does FamilyControls survive a free-Apple-ID sideload?",
-          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.1/PitLane.ipa",
-          "size": 19748,
+          "version": "0.1.2",
+          "buildVersion": "2",
+          "date": "2026-12-06T14:21:30Z",
+          "localizedDescription": "Phase 2+4: core rules, store, screens, reminders + unit tests",
+          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.2/PitLane.ipa",
+          "size": 120341,
           "minOSVersion": "26.0"
         }
       ]
