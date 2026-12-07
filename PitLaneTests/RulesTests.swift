@@ -116,6 +116,7 @@ struct StoreBreakTests {
         #expect(s.garage.partsDone == 3 && s.pass == nil && s.sessions[0].manual == nil)
         #expect(s.settings.partnerTopic == nil && s.settings.partnerAlerts == nil && s.partnerOutbox == nil && s.partnerSent == nil)
         #expect(s.intentions == nil && s.opens == nil && s.allowUntil == nil && s.pendingShield == nil)
+        #expect(s.questDone == nil && s.schedules == nil && s.pledgedAt == nil && s.garage.repairKits == nil && s.garage.lastLostStreak == nil)
     }
 }
 

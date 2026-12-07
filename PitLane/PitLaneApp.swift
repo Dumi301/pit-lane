@@ -42,6 +42,7 @@ struct RootView: View {
             Tab("Settings", systemImage: "gearshape", value: 4) { SettingsView() }
         }
         .onChange(of: store.prefill) { if store.prefill != nil { tab = 0 } }
+        .overlay { if store.needsPledge { PledgeView { tab = 2 } } }   // overlay, not a cover: the shield owns the cover
         .fullScreenCover(isPresented: Binding(get: { store.state.pendingShield != nil }, set: { _ in })) {
             ShieldView()
         }
@@ -83,4 +84,42 @@ struct Bar: View {
         .accessibilityElement()
         .accessibilityValue("\(Int(min(1, max(0, value)) * 100)) percent")
     }
+}
+
+/// Once, on first launch: press and hold to commit, then set the goals.
+struct PledgeView: View {
+    @Environment(Store.self) private var store
+    var then: () -> Void
+    @State private var holding = false
+
+    var body: some View {
+        VStack(spacing: 28) {
+            Spacer()
+            Text("Pit Lane").font(Theme.display(.largeTitle))
+            Text("I race.\nI don't scroll.").font(Theme.display(.title)).multilineTextAlignment(.center)
+            Spacer()
+            ZStack {
+                Circle().stroke(Theme.rail, lineWidth: 8)
+                Circle().trim(from: 0, to: holding ? 1 : 0)
+                    .stroke(Theme.red, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(holding ? .linear(duration: 2) : .easeOut(duration: 0.2), value: holding)
+                Image(systemName: "flag.checkered").font(.system(size: 44, weight: .bold))
+            }
+            .frame(width: 140, height: 140)
+            .contentShape(.circle)
+            .onLongPressGesture(minimumDuration: 2) { commit() } onPressingChanged: { holding = $0 }
+            .sensoryFeedback(.impact(weight: .heavy), trigger: holding)
+            .accessibilityElement()
+            .accessibilityLabel("Hold to commit")
+            .accessibilityAction(named: "Commit") { commit() }
+            Text("Hold to commit").font(.headline).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.carbon.ignoresSafeArea())
+        .foregroundStyle(.white)
+    }
+
+    private func commit() { store.pledge(); then() }
 }

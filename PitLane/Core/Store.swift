@@ -72,6 +72,7 @@ struct AppState: Codable {
     var questDone: [String: [Int]]?       // day key -> ticked QuestTask raw values (lap, board), last 7 days
     var questPaid: [String]?              // day keys the +10 was paid on, last 7 days
     var schedules: [Schedule]?
+    var pledgedAt: Date?                  // first-launch hold-to-commit
 }
 
 @MainActor @Observable
@@ -281,6 +282,9 @@ final class Store {
         guard state.garage.useRepairKit(now: now) else { return }
         save()
     }
+
+    var needsPledge: Bool { state.pledgedAt == nil && !demo }
+    func pledge(now: Date = .now) { guard state.pledgedAt == nil else { return }; state.pledgedAt = now; save() }
 
     // MARK: schedules
 
