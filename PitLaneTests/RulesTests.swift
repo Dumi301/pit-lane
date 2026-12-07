@@ -360,3 +360,43 @@ struct WeekStripTests {
         #expect(bestDay([], calendar: cal) == 0)
     }
 }
+
+struct RepairKitTests {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func earnOnePerBikeUpToTwo() {
+        var g = Garage()
+        g.add(minutes: Garage.minutesPerBike)
+        #expect(g.repairKits == 1)
+        g.add(minutes: 3 * Garage.minutesPerBike)
+        #expect(g.repairKits == 2 && g.bikesBuilt == 4)
+    }
+
+    @Test func kitGivesBackTheStreakNotTheBuildWithin24h() {
+        var g = Garage(buildMinutes: 75, streak: 5, bestStreak: 5, repairKits: 1)
+        g.crash(cost: .loseLastPart, at: t0)
+        #expect(g.streak == 0 && g.buildMinutes == 30 && g.repairable(now: t0) == 5)
+        #expect(g.useRepairKit(now: t0.addingTimeInterval(23 * 3600)))
+        #expect(g.streak == 5 && g.buildMinutes == 30 && g.repairKits == 0)
+        #expect(!g.useRepairKit(now: t0.addingTimeInterval(23 * 3600)))      // never twice for one crash
+    }
+
+    @Test func kitExpiresAfter24hAndNeverGoesNegative() {
+        var g = Garage(streak: 3, repairKits: 2)
+        g.crash(cost: .wreckBuild, at: t0)
+        #expect(g.repairable(now: t0.addingTimeInterval(24 * 3600)) == nil)
+        var empty = Garage(streak: 3, repairKits: 0)
+        empty.crash(cost: .wreckBuild, at: t0)
+        #expect(!empty.useRepairKit(now: t0) && empty.repairKits == 0)
+        var noStreak = Garage(repairKits: 1)
+        noStreak.crash(cost: .wreckBuild, at: t0)
+        #expect(noStreak.repairable(now: t0) == nil)
+    }
+
+    @Test func sessionsAfterTheCrashStack() {
+        var g = Garage(streak: 4, repairKits: 1)
+        g.crash(cost: .loseLastPart, at: t0)
+        g.finish(minutes: 30)                                                  // back on track before using the kit
+        #expect(g.useRepairKit(now: t0.addingTimeInterval(3600)) && g.streak == 5 && g.bestStreak == 5)
+    }
+}

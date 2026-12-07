@@ -38,6 +38,11 @@ struct Garage: Codable, Equatable {
     var bikesBuilt = 0
     var streak = 0            // consecutive finished sessions
     var bestStreak = 0
+    // Streak forgiveness (optional: old saves have no keys).
+    var repairKits: Int?      // 1 per finished bike, max 2
+    var lastLostStreak: Int?  // what the last crash took, until a kit buys it back or 24 h pass
+    var lostAt: Date?
+    static let maxKits = 2, repairWindow: TimeInterval = 24 * 3600
 
     var partsDone: Int { buildMinutes / Self.minutesPerPart }
     var nextPart: BikePart? { BikePart(rawValue: partsDone) }
@@ -56,17 +61,40 @@ struct Garage: Codable, Equatable {
     /// Hand-logged time builds the bike but doesn't touch the streak (streak = timed sessions only).
     mutating func add(minutes: Int) {
         buildMinutes += max(0, minutes)
-        bikesBuilt += buildMinutes / Self.minutesPerBike
+        let bikes = buildMinutes / Self.minutesPerBike
+        bikesBuilt += bikes
         buildMinutes %= Self.minutesPerBike
+        if bikes > 0 { repairKits = min(Self.maxKits, (repairKits ?? 0) + bikes) }
     }
 
     /// Crash: streak gone, and the build pays per the chosen fail cost.
-    mutating func crash(cost: FailCost) {
+    mutating func crash(cost: FailCost, at now: Date = .now) {
+        lastLostStreak = streak > 0 ? streak : nil    // a crash on a zero streak has nothing to buy back
+        lostAt = streak > 0 ? now : nil
         streak = 0
         switch cost {
         case .wreckBuild: buildMinutes = 0
         case .loseLastPart: buildMinutes = max(0, partsDone - 1) * Self.minutesPerPart
         }
+    }
+}
+
+extension Garage {
+    /// The streak a kit would give back, if one can be used now.
+    func repairable(now: Date) -> Int? {
+        guard (repairKits ?? 0) > 0, let n = lastLostStreak, n > 0, let t = lostAt, now.timeIntervalSince(t) < Self.repairWindow else { return nil }
+        return n
+    }
+
+    /// Gives back the streak, not the build minutes the crash cost. One kit, one crash.
+    @discardableResult
+    mutating func useRepairKit(now: Date) -> Bool {
+        guard let n = repairable(now: now) else { return false }
+        streak += n
+        bestStreak = max(bestStreak, streak)
+        repairKits = (repairKits ?? 1) - 1
+        lastLostStreak = nil; lostAt = nil
+        return true
     }
 }
 

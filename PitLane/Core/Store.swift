@@ -274,6 +274,11 @@ final class Store {
         save()
     }
 
+    func useRepairKit(now: Date = .now) {
+        guard state.garage.useRepairKit(now: now) else { return }
+        save()
+    }
+
     // MARK: daily quest
 
     func questTicked(now: Date = .now) -> Set<Int> { Set(state.questDone?[dayKey(now)] ?? []) }

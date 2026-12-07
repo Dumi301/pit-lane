@@ -26,6 +26,7 @@ struct GarageView: View {
                         stat("Bikes built", "\(g.bikesBuilt)")
                         stat("Streak", "\(g.streak)")
                         stat("Best streak", "\(g.bestStreak)")
+                        stat("Repair kits", "\(g.repairKits ?? 0) of \(Garage.maxKits)")
                         stat("Hours on the clock", hours(store.state.sessions.filter { $0.outcome == .finished }.reduce(0) { $0 + $1.minutes }))
                     }
 

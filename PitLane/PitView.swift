@@ -284,6 +284,13 @@ struct PitView: View {
                         .font(.title3.bold()).foregroundStyle(ok ? .green : Theme.red)
                 }
                 Section("What did you get done?") { TextField("One line", text: $note) }
+                if !ok, let n = store.state.garage.repairable(now: .now) {
+                    Section {
+                        Button("Use repair kit: keep streak \(n)", systemImage: "wrench.adjustable.fill") { store.useRepairKit() }
+                    } footer: {
+                        Text("\(store.state.garage.repairKits ?? 0) kit\((store.state.garage.repairKits ?? 0) == 1 ? "" : "s") in the box. Saves the streak, not the lost build. Good for 24 h.")
+                    }
+                }
                 if !ok, let rec, let name = store.state.settings.partnerName {
                     // Fallback for a partner without ntfy: D sends it by hand, with any messenger.
                     ShareLink("Own up to \(name)", item: "Crashed a \(rec.minutes)-min \(store.category(rec.categoryID)?.name ?? "focus") session. Back on track next one.")
