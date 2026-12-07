@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.12",
-          "buildVersion": "12",
-          "date": "2026-12-07T09:53:38Z",
-          "localizedDescription": "Pit hero: bike starts below the status bar, streak row above it",
-          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.12/PitLane.ipa",
-          "size": 3397065,
+          "version": "0.1.16",
+          "buildVersion": "16",
+          "date": "2026-12-07T20:45:07Z",
+          "localizedDescription": "Tests: hoist mutating useRepairKit calls out of #expect (macro captures immutably)",
+          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.16/PitLane.ipa",
+          "size": 3562119,
           "minOSVersion": "26.0"
         }
       ]
