@@ -38,6 +38,15 @@ struct Settings: Codable {
     var failCost = FailCost.loseLastPart
     var paceHour = 19
     var recapHour = 20
+    // Accountability partner (optional: old saves have no keys).
+    var partnerName: String?
+    var partnerTopic: String?
+    var partnerAlerts: PartnerAlerts?
+}
+
+/// Which events ping the partner.
+struct PartnerAlerts: Codable, Equatable {
+    var crash = true, giveUp = true, harshPace = true, bikeDone = false
 }
 
 struct AppState: Codable {
@@ -53,6 +62,8 @@ struct AppState: Codable {
     // Added after v0.1: optional so existing saves still decode (a failed decode would reset everything).
     var pass: Pass?
     var passes: [Pass]?
+    var partnerOutbox: [PartnerAlert]?    // alerts not delivered yet (offline, killed mid-send)
+    var partnerSent: [String]?            // ids already delivered, newest last, capped
 }
 
 @MainActor @Observable
@@ -111,6 +122,11 @@ final class Store {
     /// Call on every foreground / tick: expires a pass, then finishes the session once its time is up.
     func tick(now: Date = .now) {
         if let p = state.pass, now >= p.end { endPass(at: p.end) }
+        if state.settings.partnerTopic != nil, state.settings.partnerAlerts?.harshPace ?? true {
+            for (c, p) in zip(state.categories, paces(now: now)) where p.tone == .harsh {
+                queuePartner(paceAlertID(category: c.id, now: now), .behind(category: c.name, owedMinutes: p.expectedMinutes - p.doneMinutes))
+            }
+        }
         guard state.pass == nil, let a = state.active, now >= a.end else { return }
         end(a, outcome: .finished)
     }
@@ -156,12 +172,19 @@ final class Store {
                                 categoryID: categoryID, outcome: .finished, note: note, manual: true)
         state.sessions.append(rec)
         state.sessions.sort { $0.start > $1.start }
+        let bikes = state.garage.bikesBuilt
         state.garage.add(minutes: minutes)
+        bikeCheck(bikes)
         save()
     }
 
     func giveUp() {
         guard let a = state.active, !a.strict else { return }
+        if state.settings.partnerAlerts?.giveUp ?? true {
+            let after = a.minutes - Int(remaining(a) / 60)
+            queuePartner("crash-\(Int(a.start.timeIntervalSince1970))",
+                         .gaveUp(category: category(a.categoryID)?.name ?? "focus", minutes: a.minutes, after: after))
+        }
         end(a, outcome: .crashed)
     }
 
@@ -175,6 +198,10 @@ final class Store {
             warning = "That's your one free pass. Open a blocked app again and you crash."
             save()
         case .crash:
+            if state.settings.partnerAlerts?.crash ?? true {
+                queuePartner("crash-\(Int(a.start.timeIntervalSince1970))",
+                             .crashed(category: category(a.categoryID)?.name ?? "focus", minutes: a.minutes))
+            }
             end(a, outcome: .crashed)
         }
     }
@@ -182,9 +209,60 @@ final class Store {
     private func end(_ a: ActiveSession, outcome: Outcome) {
         let rec = SessionRecord(start: a.start, minutes: a.minutes, categoryID: a.categoryID, outcome: outcome)
         state.sessions.insert(rec, at: 0)
+        let bikes = state.garage.bikesBuilt
         if outcome == .finished { state.garage.finish(minutes: a.minutes) } else { state.garage.crash(cost: state.settings.failCost) }
+        bikeCheck(bikes)
         state.active = nil
         lastEndedID = rec.id
+        save()
+    }
+
+    // MARK: accountability partner
+
+    private func bikeCheck(_ before: Int) {
+        guard state.garage.bikesBuilt > before, state.settings.partnerAlerts?.bikeDone ?? false else { return }
+        let b = BikeModel.at(state.garage.bikesBuilt - 1)
+        queuePartner("bike-\(state.garage.bikesBuilt)", .bikeDone("\(b.make) \(b.model)"))
+    }
+
+    /// Saved before any network call, so a kill mid-send never loses the alert. No partner set → nothing queued.
+    func queuePartner(_ id: String, _ e: PartnerEvent) {
+        guard state.settings.partnerTopic != nil else { return }
+        let m = partnerMessage(e), old = state.partnerOutbox ?? []
+        let new = enqueue(PartnerAlert(id: id, title: m.title, body: m.body, tags: m.tags), outbox: old, sent: state.partnerSent ?? [])
+        guard new != old else { return }
+        state.partnerOutbox = new
+        save()
+        Task { await flushPartner() }
+    }
+
+    @ObservationIgnored private var flushTask: Task<Void, Never>?
+    /// Swappable for tests, so a failed send can be faked without the network.
+    @ObservationIgnored var sender: (PartnerAlert, String) async -> Bool = { await Partner.send($0, topic: $1) }
+
+    /// Sends the outbox; a second caller joins the send in flight instead of sending twice.
+    func flushPartner() async {
+        if let t = flushTask { return await t.value }
+        let t = Task { await sendOutbox() }
+        flushTask = t
+        await t.value
+        flushTask = nil
+    }
+
+    private func sendOutbox() async {
+        guard !demo, let topic = state.settings.partnerTopic else { return }
+        for a in state.partnerOutbox ?? [] {
+            guard await sender(a, topic) else { continue }   // stays queued for the next foreground
+            state.partnerOutbox?.removeAll { $0.id == a.id }
+            state.partnerSent = Array(((state.partnerSent ?? []) + [a.id]).suffix(200))
+            save()
+        }
+    }
+
+    /// New secret link: the old partner stops getting alerts. Pending alerts were for the old link, so they go.
+    func resetPartnerLink() {
+        state.settings.partnerTopic = Partner.newTopic()
+        state.partnerOutbox = nil
         save()
     }
 

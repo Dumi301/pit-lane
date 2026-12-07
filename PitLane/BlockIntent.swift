@@ -16,6 +16,7 @@ struct BlockedAppOpenedIntent: AppIntent {
         store.tick()
         let inSession = store.state.active != nil
         store.blockedAppOpened()   // counts warning/crash only during a session, never on a pass
+        await store.flushPartner() // send before iOS suspends the background process (5 s cap per alert)
         return .result(value: shouldBlock(inSession: inSession, paces: store.paces(), onPass: store.state.pass != nil))
     }
 }

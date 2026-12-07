@@ -249,6 +249,10 @@ struct PitView: View {
                         .font(.title3.bold()).foregroundStyle(ok ? .green : Theme.red)
                 }
                 Section("What did you get done?") { TextField("One line", text: $note) }
+                if !ok, let rec, let name = store.state.settings.partnerName {
+                    // Fallback for a partner without ntfy: D sends it by hand, with any messenger.
+                    ShareLink("Own up to \(name)", item: "Crashed a \(rec.minutes)-min \(store.category(rec.categoryID)?.name ?? "focus") session. Back on track next one.")
+                }
             }
             .toolbar {
                 Button("Save") {

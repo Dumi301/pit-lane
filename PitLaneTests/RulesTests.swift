@@ -114,6 +114,7 @@ struct StoreBreakTests {
         let json = #"{"categories":[{"id":"6F1C1B0E-8B1A-4C55-9C1E-2B8C1D1E1F10","name":"School","weeklyGoalMinutes":600}],"sessions":[{"id":"7F1C1B0E-8B1A-4C55-9C1E-2B8C1D1E1F10","start":0,"minutes":30,"categoryID":"6F1C1B0E-8B1A-4C55-9C1E-2B8C1D1E1F10","outcome":"finished","note":""}],"garage":{"buildMinutes":95,"bikesBuilt":0,"streak":3,"bestStreak":4},"settings":{"failCost":"loseLastPart","paceHour":19,"recapHour":20}}"#
         let s = try JSONDecoder().decode(AppState.self, from: Data(json.utf8))
         #expect(s.garage.partsDone == 3 && s.pass == nil && s.sessions[0].manual == nil)
+        #expect(s.settings.partnerTopic == nil && s.settings.partnerAlerts == nil && s.partnerOutbox == nil && s.partnerSent == nil)
     }
 }
 
@@ -129,5 +130,61 @@ struct ReminderTests {
         #expect(Reminders.done(s, school, weekOf: thu, cal) == 0)          // last week + crashed don't count
         #expect(Reminders.paceBody(s, at: thu, calendar: cal)?.hasPrefix("School / BAC") == true)  // worst category named
         #expect(Reminders.recapBody(s, now: thu, calendar: cal).contains("✗ School / BAC 0h/10h"))
+    }
+}
+
+struct PartnerTests {
+    @Test func messagesCarryCategoryAndMinutesOnly() {
+        let crash = partnerMessage(.crashed(category: "School / BAC", minutes: 45))
+        #expect(crash.body == "Crashed a 45-min School / BAC session. Opened a blocked app twice.")
+        #expect(partnerMessage(.gaveUp(category: "Gym", minutes: 45, after: 12)).body == "Bailed on a 45-min Gym session at 12 min.")
+        #expect(partnerMessage(.behind(category: "Work", owedMinutes: 360)).body.hasPrefix("6h behind on Work"))
+    }
+
+    @Test func outboxNeverQueuesTheSameIDTwice() {
+        let a = PartnerAlert(id: "crash-1", title: "t", body: "b", tags: [])
+        let once = enqueue(a, outbox: [], sent: [])
+        #expect(enqueue(a, outbox: once, sent: []) == once)          // double tap / second crash call
+        #expect(enqueue(a, outbox: [], sent: ["crash-1"]).isEmpty)   // already delivered
+    }
+
+    @Test func paceAlertOncePerWeekAcrossMondayRollover() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/Bucharest")!
+        let id = UUID()
+        let mon = cal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 9))!
+        let sunLate = cal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 23, minute: 59))!
+        let nextMon = cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 0, minute: 1))!
+        #expect(paceAlertID(category: id, now: mon, calendar: cal) == paceAlertID(category: id, now: sunLate, calendar: cal))
+        #expect(paceAlertID(category: id, now: sunLate, calendar: cal) != paceAlertID(category: id, now: nextMon, calendar: cal))
+        #expect(paceAlertID(category: id, now: mon, calendar: cal) != paceAlertID(category: UUID(), now: mon, calendar: cal))
+    }
+}
+
+@MainActor
+struct PartnerStoreTests {
+    @Test func failedSendStaysQueuedAndSuccessClearsIt() async {
+        let store = Store.shared
+        var s = store.state.settings; s.partnerTopic = "pitlane-test"; store.updateSettings(s)
+        var deliver = false, calls: [String] = []
+        store.sender = { a, _ in calls.append(a.id); return deliver }
+        defer { store.sender = { await Partner.send($0, topic: $1) }; var s = store.state.settings; s.partnerTopic = nil; store.updateSettings(s) }
+
+        store.queuePartner("t-1", .test)
+        store.queuePartner("t-1", .test)                                  // double tap: queued once
+        await store.flushPartner()
+        #expect(store.state.partnerOutbox?.filter { $0.id == "t-1" }.count == 1)   // offline: kept
+        deliver = true
+        await store.flushPartner()
+        #expect(store.state.partnerOutbox?.contains { $0.id == "t-1" } == false)
+        #expect(store.state.partnerSent?.contains("t-1") == true)
+        let sends = calls.filter { $0 == "t-1" }.count
+        store.queuePartner("t-1", .test)                                  // delivered ids never go again
+        await store.flushPartner()
+        #expect(calls.filter { $0 == "t-1" }.count == sends)
+
+        store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
+        store.giveUp()
+        await store.flushPartner()
+        #expect(store.state.partnerSent?.contains { $0.hasPrefix("crash-") } == true)  // bailing pinged the partner
     }
 }

@@ -11,7 +11,7 @@ struct PitLaneApp: App {
                 .environment(store)
                 .preferredColorScheme(.dark)
                 .tint(Theme.red)
-                .onChange(of: phase) { if phase == .active, !store.demo { store.tick(); Reminders.reschedule(store.state) } }
+                .onChange(of: phase) { if phase == .active, !store.demo { store.tick(); Reminders.reschedule(store.state); Task { await store.flushPartner() } } }
                 .task {
                     guard !store.demo else { return }      // no permission alert over CI screenshots
                     Reminders.requestPermission()

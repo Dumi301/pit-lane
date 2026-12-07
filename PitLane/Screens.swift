@@ -277,6 +277,7 @@ struct SettingsView: View {
                 Section("Blocking") {
                     NavigationLink("Set up blocking") { BlockingSetupView() }
                 }
+                PartnerSection()
                 Section {
                     Text("Say \"Pit stop in Pit Lane\", \"Log time in Pit Lane\" or \"Start a session in Pit Lane\" to Siri, or put them on the Action button.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -342,5 +343,52 @@ struct CreditsView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.carbon.ignoresSafeArea())
         .navigationTitle("Credits")
+    }
+}
+
+/// Accountability partner: alerts go through ntfy.sh, so it works whatever phone the partner has.
+struct PartnerSection: View {
+    @Environment(Store.self) private var store
+    @State private var ping: Bool?          // last test result: nil = not sent yet
+    @State private var sending = false
+    @State private var confirmReset = false
+
+    var body: some View {
+        let s = Binding(get: { store.state.settings }, set: { store.updateSettings($0) })
+        let alerts = Binding(get: { s.wrappedValue.partnerAlerts ?? PartnerAlerts() }, set: { s.wrappedValue.partnerAlerts = $0 })
+        Section {
+            TextField("Partner's name", text: Binding(get: { s.wrappedValue.partnerName ?? "" },
+                                                      set: { s.wrappedValue.partnerName = $0.isEmpty ? nil : $0 }))
+            if let topic = s.wrappedValue.partnerTopic {
+                ShareLink("Invite \(s.wrappedValue.partnerName ?? "partner")", item: Partner.invite(topic: topic))
+                Button {
+                    sending = true
+                    Task {
+                        let m = partnerMessage(.test)
+                        ping = await Partner.send(PartnerAlert(id: "test", title: m.title, body: m.body, tags: m.tags), topic: topic)
+                        sending = false
+                    }
+                } label: {
+                    LabeledContent("Send test ping") {
+                        if sending { ProgressView() } else if let ok = ping {
+                            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(ok ? .green : Theme.red)
+                        }
+                    }
+                }
+                .disabled(sending)
+                Toggle("Crash", isOn: alerts.crash)
+                Toggle("Bail on a session", isOn: alerts.giveUp)
+                Toggle("Way off pace (once a week per goal)", isOn: alerts.harshPace)
+                Toggle("Bike finished", isOn: alerts.bikeDone)
+                Button("Reset link", role: .destructive) { confirmReset = true }
+                    .confirmationDialog("New link? Whoever has the old one stops getting pings.", isPresented: $confirmReset, titleVisibility: .visible) {
+                        Button("Reset link", role: .destructive) { store.resetPartnerLink(); ping = nil }
+                    }
+            } else {
+                Button("Create partner link") { store.resetPartnerLink() }
+            }
+        } header: { Text("Accountability partner") } footer: {
+            Text("Your partner gets a ping on Android or iPhone through the free ntfy app. Pings say the goal, the minutes and what happened. Never your notes or apps. Anyone with the link can read them, so only send it to your partner.")
+        }
     }
 }

@@ -139,3 +139,42 @@ func paceMessage(category: String, pace p: Pace) -> String? {
 func hours(_ minutes: Int) -> String {
     minutes % 60 == 0 ? "\(minutes / 60)h" : String(format: "%.1fh", Double(minutes) / 60)
 }
+
+// MARK: - Accountability partner
+
+/// What the partner gets pinged about. Category, minutes and outcome only: never notes, apps or places.
+enum PartnerEvent: Equatable {
+    case crashed(category: String, minutes: Int)               // opened a blocked app twice
+    case gaveUp(category: String, minutes: Int, after: Int)
+    case behind(category: String, owedMinutes: Int)            // pace hit .harsh
+    case bikeDone(String)
+    case test
+}
+
+struct PartnerAlert: Codable, Equatable {
+    var id: String          // dedupe key: one alert per crash / per category per week / per bike
+    var title: String
+    var body: String
+    var tags: [String]      // ntfy emoji shortcodes
+}
+
+func partnerMessage(_ e: PartnerEvent) -> (title: String, body: String, tags: [String]) {
+    switch e {
+    case let .crashed(c, m): ("Crashed", "Crashed a \(m)-min \(c) session. Opened a blocked app twice.", ["boom"])
+    case let .gaveUp(c, m, a): ("Bailed", "Bailed on a \(m)-min \(c) session at \(a) min.", ["checkered_flag"])
+    case let .behind(c, o): ("Way off pace", "\(hours(o)) behind on \(c) this week. Time to chase.", ["warning"])
+    case let .bikeDone(b): ("Bike finished", "Finished a \(b). 🏁", ["trophy"])
+    case .test: ("Test from Pit Lane", "If you can read this, the link works. 🏁", ["checkered_flag"])
+    }
+}
+
+/// Queue an alert unless the same id is already queued or was already sent.
+func enqueue(_ a: PartnerAlert, outbox: [PartnerAlert], sent: [String]) -> [PartnerAlert] {
+    outbox.contains { $0.id == a.id } || sent.contains(a.id) ? outbox : outbox + [a]
+}
+
+/// One "way off pace" alert per category per week (the week key rolls over Monday 00:00).
+func paceAlertID(category: UUID, now: Date, calendar: Calendar = .current) -> String {
+    let d = calendar.dateComponents([.year, .month, .day], from: weekStart(of: now, calendar: calendar))
+    return "pace-\(category.uuidString)-\(d.year!)-\(d.month!)-\(d.day!)"
+}
