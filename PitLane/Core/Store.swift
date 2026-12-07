@@ -250,7 +250,7 @@ final class Store {
 
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     /// Swappable for tests, so a failed send can be faked without the network.
-    @ObservationIgnored var sender: (PartnerAlert, String) async -> Bool = { await Partner.send($0, topic: $1) }
+    @ObservationIgnored var sender: @MainActor (PartnerAlert, String) async -> Bool = { await Partner.send($0, topic: $1) }
 
     /// Sends the outbox; a second caller joins the send in flight instead of sending twice.
     func flushPartner() async {
