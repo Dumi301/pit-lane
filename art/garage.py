@@ -1,8 +1,12 @@
 """Studio renders of the Pit Lane bikes (Cycles), one image per build stage.
 
 Run:  blender -b --factory-startup -P art/garage.py -- <bike> <out_dir> [samples] [res_x] [stages] [mode]
-  stages: comma list of 0..6 (default 0-6). 0 = all ghost, 6 = finished bike.
-  mode:   render (default) | classify (flat colour per stage, Workbench, seconds)
+  stages: comma list of 0..40 (default all). 0 = nothing built, 40 = finished bike.
+  mode:   render (default) | classify (flat colour per step, Workbench, seconds)
+          | export: <out_dir>/<bike>.usdz for the app's live 3D view, one mesh per step (step_00 = stand,
+            step_01..step_40), simplified to PL_TRIS triangles, textures at most PL_TEX px (512), Y up
+Look (PL_LOOK): ghost = parts to come are see-through in place | xghost = exploded + see-through
+  | xreal = exploded with real materials (parts diagram) | next = ghost, but the next step floats out, real. PL_EXPLODE = how far parts float out (m).
 No room: the bike stands on a dark floor in the dark, and post.py melts the frame into the app's carbon.
 Every bike sits on a rear paddock stand (R1/R6 ship one; the others borrow the R1's).
 Models live in art/models (git-ignored; see art/CREDITS.md).
@@ -17,7 +21,7 @@ args = sys.argv[sys.argv.index("--") + 1:]
 BIKE, OUT = args[0], os.path.abspath(args[1])
 SAMPLES = int(args[2]) if len(args) > 2 else 128
 RES_X = int(args[3]) if len(args) > 3 else 1600
-STAGES = [int(s) for s in args[4].split(",")] if len(args) > 4 and args[4] != "all" else [0, 1, 2, 3, 4, 5, 6]
+STAGES = [int(s) for s in args[4].split(",")] if len(args) > 4 and args[4] != "all" else list(range(41))
 MODE = args[5] if len(args) > 5 else "render"
 env = lambda k, d: float(os.environ.get(k, d))
 
@@ -30,7 +34,10 @@ BIKES = {
     "s1000rr": ("models/s1000rr.glb", 2.073, 180),
     "brutale": ("models/brutale.glb", 2.080, 180),
 }
-STAGE_NAMES = ["Frame", "Engine", "Suspension", "Wheels", "Exhaust", "Bodywork"]   # app's BikePart order
+STAGE_NAMES = ["Frame", "Engine", "Suspension", "Wheels", "Exhaust", "Bodywork"]   # app's chapter order
+STEPS = [6, 8, 6, 8, 4, 8]                            # build steps per chapter, 40 in all
+LOOK = os.environ.get("PL_LOOK", "ghost")
+EXPLODE = float(os.environ.get("PL_EXPLODE", "0.6"))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -135,6 +142,88 @@ def stage_of(o):
 stage = {o.name: stage_of(o) for o in parts}
 print("stage counts", {n: sum(1 for v in stage.values() if v == i + 1) for i, n in enumerate(STAGE_NAMES)})
 
+# ---------- 40 steps: each chapter splits into spatial clusters (k-means on part centres, weighted by
+# size), built core-first. A step moves as one piece, so a caliper keeps its bolts.
+import numpy as np
+centre = {}
+for o in parts:
+    a, b = bbox([o]); centre[o.name] = ((a + b) / 2, max((b - a).length, 1e-3))
+BIKE_C = Vector((0, 0, 0.55))
+step, step_c = {}, {}                                 # part -> step 1..40, step -> centre
+first = 1
+for g, k in enumerate(STEPS, start=1):
+    objs = [o for o in parts if stage[o.name] == g]
+    if not objs: first += k; continue
+    P = np.array([tuple(centre[o.name][0]) for o in objs]); W = np.array([centre[o.name][1] for o in objs])
+    X = P
+    if g == 4:                                        # wheels are rings: cluster by axle + radius, not position
+        ax = np.array([tuple(rear), tuple(front)])
+        near = np.argmin([np.hypot(P[:, 0] - a[0], P[:, 2] - a[2]) for a in ax], axis=0)
+        rad = np.hypot(P[:, 0] - ax[near, 0], P[:, 2] - ax[near, 2])
+        X = np.stack([near * 5.0, rad, np.abs(P[:, 1])], 1)
+    k = min(k, len(objs)); rng = np.random.default_rng(0)
+    C = [X[int(W.argmax())]]                          # k-means++ seeded on the biggest part
+    for _ in range(1, k):
+        d = np.min([((X - c) ** 2).sum(1) for c in C], axis=0) * W
+        C.append(X[rng.choice(len(X), p=d / d.sum())])
+    C = np.array(C)
+    for _ in range(30):
+        lab = ((X[:, None] - C[None]) ** 2).sum(-1).argmin(1)
+        for j in range(k):
+            m = lab == j
+            if m.any(): C[j] = (X[m] * W[m, None]).sum(0) / W[m].sum()
+    C = np.array([(P[lab == j] * W[lab == j, None]).sum(0) / W[lab == j].sum() if (lab == j).any() else P.mean(0) for j in range(k)])
+    gc = (P * W[:, None]).sum(0) / W.sum()
+    order = sorted(range(k), key=lambda j: np.linalg.norm(C[j] - gc))    # core first, outer bits last
+    for rank, j in enumerate(order):
+        step_c[first + rank] = Vector(C[j])
+    for o, l in zip(objs, lab):
+        step[o.name] = first + order.index(int(l))
+    print(STAGE_NAMES[g - 1], "steps", [round(float(W[lab == j].sum() / W.sum()), 2) for j in order])
+    first += STEPS[g - 1]
+for o in parts:
+    step.setdefault(o.name, 0)                        # the stand is always there
+
+# exploded pose: each step floats out from the bike, in the camera's picture plane so nothing hides behind it
+VIEW = Vector((math.cos(math.radians(env("PL_AZ", "52"))), -math.sin(math.radians(env("PL_AZ", "52"))), 0))
+def offset(n):
+    d = step_c[n] - BIKE_C; d -= d.dot(VIEW) * VIEW
+    d.z = abs(d.z) + 0.35 * d.length                  # up and out, never into the floor
+    return d.normalized() * EXPLODE if d.length > 1e-4 else Vector((0, 0, EXPLODE))
+rest = {o.name: o.matrix_world.copy() for o in parts}
+
+if MODE == "export":
+    for o in [o for o in scene.objects if o.type != "MESH"]:
+        for c in o.children: mw = c.matrix_world.copy(); c.parent = None; c.matrix_world = mw
+        bpy.data.objects.remove(o)
+    groups = {}
+    for o in parts: groups.setdefault(step[o.name], []).append(o)
+    for n, objs in sorted(groups.items()):
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs: o.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        if len(objs) > 1: bpy.ops.object.join()
+        j = bpy.context.view_layer.objects.active
+        j.name = j.data.name = f"step_{n:02d}"
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    joined = [o for o in scene.objects if o.type == "MESH"]
+    tris = sum(len(p.vertices) - 2 for o in joined for p in o.data.polygons)
+    ratio = min(1.0, int(os.environ.get("PL_TRIS", "250000")) / tris)
+    for o in joined:
+        if ratio < 1:
+            m = o.modifiers.new("dec", "DECIMATE"); m.ratio = ratio; m.use_collapse_triangulate = True
+            bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier="dec")
+    after = sum(len(p.vertices) - 2 for o in joined for p in o.data.polygons)
+    print("export tris", tris, "->", after, "objects", len(joined))
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, f"{BIKE}.usdz")
+    bpy.ops.wm.usd_export(filepath=path, export_materials=True, generate_preview_surface=True,
+                          convert_orientation=True, export_global_forward_selection="NEGATIVE_Z",
+                          export_global_up_selection="Y", usdz_downscale_size=os.environ.get("PL_TEX", "512"), triangulate_meshes=True,
+                          export_cameras=False, export_lights=False, root_prim_path="/bike")
+    print("export:", path, os.path.getsize(path) // 1024, "KB")
+    sys.exit(0)
+
 # ---------- studio: black world, one dark satin floor, three soft sources. Nothing else.
 w = bpy.data.worlds.new("world"); scene.world = w; w.use_nodes = True
 w.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.0
@@ -180,9 +269,12 @@ gt.links.new(tr.outputs[0], gmix.inputs[1]); gt.links.new(ge.outputs[0], gmix.in
 original = {o.name: [sl.material for sl in o.material_slots] for o in parts}
 
 def build(st):
-    """Parts up to stage st are real; the rest are ghosts that cast no shadow and reflect nowhere."""
+    """Steps up to st are bolted on. The rest are ghosts (cast no shadow, reflect nowhere) and/or float out."""
     for o in parts:
-        ghost = stage[o.name] > st
+        todo = step[o.name] > st
+        nxt = LOOK == "next" and step[o.name] == st + 1   # next: only the part you're earning floats, for real
+        o.matrix_world = (Matrix.Translation(offset(step[o.name])) @ rest[o.name]) if todo and (LOOK.startswith("x") or nxt) else rest[o.name]
+        ghost = todo and LOOK != "xreal" and not nxt
         for i, sl in enumerate(o.material_slots):
             sl.material = gm if ghost else original[o.name][i]
         if not o.material_slots and ghost:
@@ -198,6 +290,9 @@ SHARE = 0.84, 0.74                                    # width, height: taste fil
 AZ, H = math.radians(env("PL_AZ", "52")), 0.95       # azimuth off the bike's nose toward the camera side, height
 target = Vector((0, 0, 0.55))
 pts = [o.matrix_world @ v.co for o in parts + stands for v in list(o.data.vertices)[::25]]
+if LOOK != "ghost":                                   # frame the fully exploded bike too: one camera for all 41 steps
+    pts += [Matrix.Translation(offset(step[o.name])) @ o.matrix_world @ v.co
+            for o in parts if step[o.name] for v in list(o.data.vertices)[::25]]
 def frame(d):
     cam.location = target + Vector((math.cos(AZ) * d, -math.sin(AZ) * d, H - target.z))
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
@@ -220,8 +315,8 @@ print("camera", tuple(round(v, 2) for v in cam.location), "fill", round(x1 - x0,
 os.makedirs(OUT, exist_ok=True)
 
 if MODE == "classify":
-    COLORS = [(0.9, 0.1, 0.1, 1), (1, 0.6, 0, 1), (0.1, 0.7, 1, 1), (0.2, 0.9, 0.2, 1), (0.7, 0.2, 0.9, 1), (0.95, 0.95, 0.95, 1)]
-    for o in parts: o.color = COLORS[stage[o.name] - 1]
+    import colorsys
+    for o in parts: o.color = (*colorsys.hsv_to_rgb((step[o.name] * 0.618) % 1, 0.75, 0.95), 1)
     floor.hide_render = True
     r.engine = "BLENDER_WORKBENCH"
     scene.display.shading.color_type = "OBJECT"

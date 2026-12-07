@@ -22,7 +22,7 @@ struct PitView: View {
                     let live = a.map { min(Double($0.minutes), Double($0.minutes) - store.remaining($0, now: ctx.date) / 60) } ?? 0
                     let partMinutes = Double(g.buildMinutes % Garage.minutesPerPart) + live
                     VStack(alignment: .leading, spacing: 18) {
-                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)))
+                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)), minutes: Double(g.buildMinutes) + live)
                         stageStrip(g, partMinutes: partMinutes).padding(.horizontal)
                         Group {
                             if let a {
@@ -61,7 +61,7 @@ struct PitView: View {
 
     /// Streak + bike number sit in their own row under the status bar; the bike starts below it,
     /// so nothing is drawn under the clock or the Dynamic Island. Renders fade into carbon, so no seam.
-    private func hero(_ g: Garage, building: Double) -> some View {
+    private func hero(_ g: Garage, building: Double, minutes: Double) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
             HStack(spacing: 14) {
                 Label("\(g.streak)", systemImage: "flame.fill").accessibilityLabel("Streak \(g.streak)")
@@ -70,10 +70,23 @@ struct PitView: View {
             .font(Theme.readout(.subheadline, weight: .semibold))
             .labelStyle(.titleAndIcon)
             .padding(.horizontal).padding(.top, 60)
-            BikeRender(bike: g.bike, stage: g.partsDone, building: building)
+            Group {
+                if Bike3D.available(g.bike.id) {
+                    // ponytail: 40 steps drawn over the 6-part game; the step rules come after the look is approved
+                    let steps = min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
+                    Bike3D(bike: g.bike.id, steps: steps)
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .sensoryFeedback(.impact(weight: .heavy), trigger: Int(steps))
+                        .accessibilityElement()
+                        .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(steps)) of \(Bike3D.stepCount) parts built. Touch to explode and turn it.")
+                } else {
+                    BikeRender(bike: g.bike, stage: g.partsDone, building: building)
+                }
+            }
                 .overlay(alignment: .bottom) {
                     // Keeps the name legible over the floor, clear of the wheels.
                     LinearGradient(colors: [.clear, Theme.carbon.opacity(0.6), Theme.carbon], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
+                        .allowsHitTesting(false)       // touches go through to the 3D bike
                 }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -81,6 +94,7 @@ struct PitView: View {
                         Text(g.bike.model).font(Theme.display(.title)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .padding(.horizontal).padding(.bottom, 4)
+                    .allowsHitTesting(false)
                 }
         }
     }

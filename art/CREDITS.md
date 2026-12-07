@@ -14,3 +14,8 @@ S1000RR and Brutale use Sketchfab's converted GLB (4K textures); the originals s
 # Environment
 
 None: a plain lit studio (art/garage.py), no HDRI or textures. The R1's paddock stand is reused under the four bikes that ship without one.
+
+# Live 3D (PitLane/Models)
+
+- **r6.usdz**: exported from the r6 model above with `garage.py ... export` (simplified, textures at 512 px). Same licence and credit as the model.
+- **garage_env.jpg**: lighting for the live 3D view, from "Garage" by Poly Haven (CC0), https://polyhaven.com/a/garage
