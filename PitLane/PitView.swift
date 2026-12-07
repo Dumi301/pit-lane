@@ -118,6 +118,10 @@ struct PitView: View {
             }
             Slider(value: $minutes, in: 10...120, step: 5) { Text("Minutes") }
                 .sensoryFeedback(.selection, trigger: minutes)
+            Label(payoutPreview(garage: store.state.garage, minutes: Int(minutes)), systemImage: "wrench.and.screwdriver.fill")
+                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+                .animation(.snappy, value: minutes)
 
             Button {
                 if let id = categoryID { store.start(minutes: Int(minutes), categoryID: id, strict: strict) }

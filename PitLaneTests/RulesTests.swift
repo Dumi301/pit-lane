@@ -264,3 +264,22 @@ struct OpenLimitStoreTests {
         #expect(store.state.opens?["looptestapp"]?.count == 1 && store.state.pendingShield == nil)
     }
 }
+
+struct PayoutTests {
+    @Test func previewNamesWhatBoltsOn() {
+        let g = Garage(buildMinutes: 20)                    // 20/30 into Frame
+        #expect(payoutPreview(garage: g, minutes: 5) == "5 min into Frame · 25/30")
+        #expect(payoutPreview(garage: g, minutes: 10) == "Frame done")
+        #expect(payoutPreview(garage: g, minutes: 25) == "Frame done + 15 min into Engine")
+        #expect(payoutPreview(garage: g, minutes: 75) == "Frame, Engine, Suspension done + 5 min into Wheels")
+    }
+
+    @Test func previewCrossesIntoTheNextBike() {
+        let g = Garage(buildMinutes: 170)                   // 5 parts + 20 → Bodywork needs 10
+        #expect(payoutPreview(garage: g, minutes: 10) == "Finishes the YZF-R6")
+        #expect(payoutPreview(garage: g, minutes: 45) == "Finishes the YZF-R6 + 35 min on the next bike")
+        // The preview must agree with what finish() actually does.
+        var after = g; after.finish(minutes: 45)
+        #expect(after.bikesBuilt == 1 && after.buildMinutes == 35)
+    }
+}

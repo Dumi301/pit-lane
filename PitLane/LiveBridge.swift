@@ -40,7 +40,8 @@ enum LiveBridge {
             Task { await updateAll(content) }
         } else {
             let attrs = SessionActivity(bikeID: g.bike.id, bikeName: g.bike.model,
-                                        goal: store.category(a.categoryID)?.name ?? "", minutes: a.minutes)
+                                        goal: store.category(a.categoryID)?.name ?? "", minutes: a.minutes,
+                                        payout: payoutPreview(garage: g, minutes: a.minutes))
             _ = try? Activity.request(attributes: attrs, content: content)
         }
     }

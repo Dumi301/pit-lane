@@ -52,5 +52,6 @@ struct SessionActivity: ActivityAttributes {
     var bikeName: String
     var goal: String
     var minutes: Int
+    var payout: String?               // "Engine done + 15 min into Suspension", fixed at start
 }
 #endif

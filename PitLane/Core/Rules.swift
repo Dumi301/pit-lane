@@ -272,3 +272,19 @@ func appURL(_ app: String) -> URL? {
                    "twitter": "twitter://", "facebook": "fb://", "snapchat": "snapchat://", "reddit": "reddit://"]
     return schemes[appKey(app)].flatMap(URL.init(string:))
 }
+
+// MARK: - Payout preview
+
+/// What a session of `minutes` bolts on, shown before it starts: "Engine done + 15 min into Suspension".
+func payoutPreview(garage g: Garage, minutes: Int) -> String {
+    let total = g.buildMinutes + max(0, minutes)
+    if total >= Garage.minutesPerBike {
+        let over = total - Garage.minutesPerBike
+        return "Finishes the \(g.bike.model)" + (over > 0 ? " + \(over) min on the next bike" : "")
+    }
+    let doneNow = g.partsDone, doneAfter = total / Garage.minutesPerPart, into = total % Garage.minutesPerPart
+    let next = BikePart(rawValue: doneAfter)?.name ?? ""
+    guard doneAfter > doneNow else { return "\(minutes) min into \(next) · \(into)/\(Garage.minutesPerPart)" }
+    let parts = (doneNow..<doneAfter).compactMap { BikePart(rawValue: $0)?.name }.joined(separator: ", ")
+    return "\(parts) done" + (into > 0 ? " + \(into) min into \(next)" : "")
+}

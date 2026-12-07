@@ -134,7 +134,8 @@ struct SessionLiveActivity: Widget {
                     Text(ctx.state.breakLabel ?? "Building: \(ctx.state.partName)")
                         .font(.caption.weight(.semibold)).foregroundStyle(ctx.state.breakLabel == nil ? Color.secondary : amber)
                     ActivityTimer(state: ctx.state).font(.system(size: 36, weight: .bold).monospacedDigit().width(.condensed))
-                    Text(ctx.attributes.goal).font(.caption).foregroundStyle(.secondary)
+                    Text([ctx.attributes.goal, ctx.attributes.payout].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
@@ -153,7 +154,7 @@ struct SessionLiveActivity: Widget {
                         .foregroundStyle(ctx.state.pausedLeft == nil ? .white : amber)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(ctx.state.breakLabel ?? "\(ctx.attributes.bikeName) · \(ctx.state.partName)").font(.caption).foregroundStyle(.secondary)
+                    Text(ctx.state.breakLabel ?? ctx.attributes.payout ?? "\(ctx.attributes.bikeName) · \(ctx.state.partName)").font(.caption).foregroundStyle(.secondary)
                 }
             } compactLeading: {
                 Image(systemName: ctx.state.pausedLeft == nil ? "flag.checkered" : "pause.circle.fill").foregroundStyle(red)
