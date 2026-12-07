@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.4",
-          "buildVersion": "4",
-          "date": "2026-12-06T16:09:03Z",
-          "localizedDescription": "3D bike: Blender-scripted sportbike (USDZ) shown with RealityKit",
-          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.4/PitLane.ipa",
-          "size": 174726,
+          "version": "0.1.11",
+          "buildVersion": "11",
+          "date": "2026-12-07T09:36:18Z",
+          "localizedDescription": "Merge branch 'redesign'",
+          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.11/PitLane.ipa",
+          "size": 3397406,
           "minOSVersion": "26.0"
         }
       ]
