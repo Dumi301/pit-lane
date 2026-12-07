@@ -115,6 +115,7 @@ struct StoreBreakTests {
         let s = try JSONDecoder().decode(AppState.self, from: Data(json.utf8))
         #expect(s.garage.partsDone == 3 && s.pass == nil && s.sessions[0].manual == nil)
         #expect(s.settings.partnerTopic == nil && s.settings.partnerAlerts == nil && s.partnerOutbox == nil && s.partnerSent == nil)
+        #expect(s.intentions == nil && s.opens == nil && s.allowUntil == nil && s.pendingShield == nil)
     }
 }
 
@@ -186,5 +187,80 @@ struct PartnerStoreTests {
         store.giveUp()
         await store.flushPartner()
         #expect(store.state.partnerSent?.contains { $0.hasPrefix("crash-") } == true)  // bailing pinged the partner
+    }
+}
+
+struct OpenLimitTests {
+    var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Bucharest")!; return c }
+    func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))! }
+    // Dec 7 2026 is a Monday (weekday 2).
+    var insta: Intention { Intention(app: "Instagram", plan: IntentionPlan(opensPerDay: 3, minutesPerOpen: 5, days: IntentionPlan.everyDay), since: at(1, 9)) }
+
+    @Test func everyShieldBranch() {
+        let now = at(7, 12)
+        #expect(shield(intention: insta, opensToday: 0, allowUntil: nil, onPass: true, now: now, calendar: cal) == .allow)
+        #expect(shield(intention: insta, opensToday: 3, allowUntil: now.addingTimeInterval(60), onPass: false, now: now, calendar: cal) == .allow)
+        #expect(shield(intention: nil, opensToday: 9, allowUntil: nil, onPass: false, now: now, calendar: cal) == .allow)
+        #expect(shield(intention: insta, opensToday: 2, allowUntil: nil, onPass: false, now: now, calendar: cal) == .ask(used: 2, cap: 3))
+        #expect(shield(intention: insta, opensToday: 3, allowUntil: now.addingTimeInterval(-1), onPass: false, now: now, calendar: cal) == .block(cap: 3))
+        var gone = insta; gone.removeFrom = at(7, 0)
+        #expect(shield(intention: gone, opensToday: 3, allowUntil: nil, onPass: false, now: now, calendar: cal) == .allow)
+    }
+
+    @Test func dayOffAllowsEvenAfterYesterdaysCap() {
+        var weekdays = insta; weekdays.plan.days = [2, 3, 4, 5, 6]
+        #expect(shield(intention: weekdays, opensToday: 0, allowUntil: nil, onPass: false, now: at(6, 12), calendar: cal) == .allow)   // Sunday
+        #expect(shield(intention: weekdays, opensToday: 0, allowUntil: nil, onPass: false, now: at(7, 12), calendar: cal) == .ask(used: 0, cap: 3))
+    }
+
+    @Test func midnightSplitsTheDays() {
+        let times = [at(6, 23, 59), at(7, 0, 1)]
+        #expect(opens(on: at(6, 12), times, calendar: cal) == 1 && opens(on: at(7, 12), times, calendar: cal) == 1)
+    }
+
+    @Test func appNamesMatchWhateverTheCase() {
+        #expect(appKey(" instagram ") == insta.key && appURL("INSTAGRAM") != nil && appURL("Some Game") == nil)
+    }
+
+    @Test func looserWaitsForTomorrowTighterIsNow() {
+        let now = at(7, 15)
+        var more = insta.plan; more.opensPerDay = 10
+        let loose = edit(insta, to: more, now: now, calendar: cal)
+        #expect(effectivePlan(loose, now: now).opensPerDay == 3)
+        #expect(effectivePlan(loose, now: at(7, 23, 59)).opensPerDay == 3 && effectivePlan(loose, now: at(8, 0, 0)).opensPerDay == 10)
+        var dayOff = insta.plan; dayOff.days.remove(2)
+        #expect(isLooser(dayOff, than: insta.plan))
+        var fewer = insta.plan; fewer.opensPerDay = 1
+        let tight = edit(loose, to: fewer, now: now, calendar: cal)      // tightening drops the pending looser plan
+        #expect(effectivePlan(tight, now: now).opensPerDay == 1 && tight.next == nil)
+    }
+
+    @Test func streakBreaksOnADayOverTheCap() {
+        // Under the cap Dec 1–4, over on Dec 5, under Dec 6–7.
+        var times: [Date] = []
+        for d in 1...7 { times += Array(repeating: at(d, 10), count: d == 5 ? 4 : 2) }
+        #expect(intentionStreak(insta, opens: times, now: at(7, 20), calendar: cal) == 2)
+        #expect(intentionStreak(insta, opens: times, now: at(4, 20), calendar: cal) == 4)   // never counts days before `since`
+    }
+}
+
+@MainActor
+struct OpenLimitStoreTests {
+    @Test func shieldStayAndOpenAreIdempotentAndTheLoopIsClosed() {
+        let store = Store.shared
+        store.saveIntention(app: "LoopTestApp", plan: IntentionPlan(opensPerDay: 2, minutesPerOpen: 5, days: IntentionPlan.everyDay))
+        guard store.state.active == nil, store.state.pass == nil else { return }   // another test's session: nothing to check here
+
+        #expect(store.appOpened("looptestapp"))                // shield up
+        let built = store.state.garage
+        store.stayOnTrack(); store.stayOnTrack()                // double tap pays once
+        var once = built; once.add(minutes: 1)
+        #expect(store.state.garage == once && store.state.pendingShield == nil)
+
+        #expect(store.appOpened("LoopTestApp"))
+        #expect(store.openAnyway() != nil && store.openAnyway() == nil)      // double tap: one open
+        #expect(store.state.opens?["looptestapp"]?.count == 1)
+        #expect(!store.appOpened("LoopTestApp"))               // Pit Lane opening it fires the automation: allowed, not counted
+        #expect(store.state.opens?["looptestapp"]?.count == 1 && store.state.pendingShield == nil)
     }
 }

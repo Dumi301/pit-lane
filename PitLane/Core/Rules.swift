@@ -178,3 +178,97 @@ func paceAlertID(category: UUID, now: Date, calendar: Calendar = .current) -> St
     let d = calendar.dateComponents([.year, .month, .day], from: weekStart(of: now, calendar: calendar))
     return "pace-\(category.uuidString)-\(d.year!)-\(d.month!)-\(d.day!)"
 }
+
+// MARK: - Open limits ("N pit stops a day, M min each" per app, outside sessions)
+
+struct IntentionPlan: Codable, Equatable {
+    var opensPerDay: Int
+    var minutesPerOpen: Int
+    var days: Set<Int>          // Calendar weekdays: 1 = Sunday … 7 = Saturday
+    static let everyDay: Set<Int> = Set(1...7)
+}
+
+struct Intention: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var app: String             // as D typed it in the automation ("Instagram")
+    var plan: IntentionPlan
+    var since: Date             // days before this never count for the streak
+    var next: IntentionPlan?    // a looser plan waits until nextFrom (tomorrow 00:00)
+    var nextFrom: Date?
+    var removeFrom: Date?       // deleting is loosening too: it waits until tomorrow
+
+    var key: String { appKey(app) }
+}
+
+func appKey(_ app: String) -> String { app.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+
+/// Looser = more opens, longer opens, or any day switched off.
+func isLooser(_ new: IntentionPlan, than old: IntentionPlan) -> Bool {
+    new.opensPerDay > old.opensPerDay || new.minutesPerOpen > old.minutesPerOpen || !new.days.isSuperset(of: old.days)
+}
+
+/// The plan in force at `now`.
+func effectivePlan(_ i: Intention, now: Date) -> IntentionPlan {
+    if let n = i.next, let from = i.nextFrom, now >= from { return n }
+    return i.plan
+}
+
+/// Tighter edits apply now. Looser ones wait for tomorrow, so the limit can't be raised to get one more open.
+func edit(_ i: Intention, to new: IntentionPlan, now: Date, calendar: Calendar = .current) -> Intention {
+    var i = i
+    let current = effectivePlan(i, now: now)
+    i.plan = current
+    if isLooser(new, than: current) {
+        i.next = new
+        i.nextFrom = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+    } else {
+        i.plan = new
+        i.next = nil; i.nextFrom = nil
+    }
+    return i
+}
+
+/// The plan if the intention is live and switched on for `now`'s weekday, else nil.
+func activePlan(_ i: Intention?, now: Date, calendar: Calendar = .current) -> IntentionPlan? {
+    guard let i else { return nil }
+    if let r = i.removeFrom, now >= r { return nil }
+    let p = effectivePlan(i, now: now)
+    return p.days.contains(calendar.component(.weekday, from: now)) ? p : nil
+}
+
+func opens(on day: Date, _ times: [Date], calendar: Calendar = .current) -> Int {
+    times.filter { calendar.isDate($0, inSameDayAs: day) }.count
+}
+
+enum ShieldDecision: Equatable { case allow, ask(used: Int, cap: Int), block(cap: Int) }
+
+/// Outside a session (sessions keep the warn-then-crash rule).
+func shield(intention: Intention?, opensToday: Int, allowUntil: Date?, onPass: Bool, now: Date, calendar: Calendar = .current) -> ShieldDecision {
+    if onPass { return .allow }
+    if let u = allowUntil, now < u { return .allow }        // inside an "Open anyway" window: also stops the reopen loop
+    guard let p = activePlan(intention, now: now, calendar: calendar) else { return .allow }
+    return opensToday >= p.opensPerDay ? .block(cap: p.opensPerDay) : .ask(used: opensToday, cap: p.opensPerDay)
+}
+
+/// Consecutive switched-on days (today included if still under the cap) with opens ≤ cap. Computed, never stored, so it can't drift.
+func intentionStreak(_ i: Intention, opens times: [Date], now: Date, calendar: Calendar = .current) -> Int {
+    var streak = 0
+    var day = calendar.startOfDay(for: now)
+    let first = calendar.startOfDay(for: i.since)
+    while day >= first {
+        if let p = activePlan(i, now: day.addingTimeInterval(12 * 3600), calendar: calendar) {
+            guard opens(on: day, times, calendar: calendar) <= p.opensPerDay else { break }
+            streak += 1
+        }
+        guard let prev = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+        day = prev
+    }
+    return streak
+}
+
+/// URL schemes for "Open anyway". Unknown apps: D opens it by hand.
+func appURL(_ app: String) -> URL? {
+    let schemes = ["instagram": "instagram://app", "tiktok": "tiktok://", "youtube": "youtube://", "x": "twitter://",
+                   "twitter": "twitter://", "facebook": "fb://", "snapchat": "snapchat://", "reddit": "reddit://"]
+    return schemes[appKey(app)].flatMap(URL.init(string:))
+}

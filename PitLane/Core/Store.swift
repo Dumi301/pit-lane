@@ -64,6 +64,11 @@ struct AppState: Codable {
     var passes: [Pass]?
     var partnerOutbox: [PartnerAlert]?    // alerts not delivered yet (offline, killed mid-send)
     var partnerSent: [String]?            // ids already delivered, newest last, capped
+    var intentions: [Intention]?
+    var opens: [String: [Date]]?          // app key -> "Open anyway" times, last 60 days
+    var allowUntil: [String: Date]?       // app key -> end of the current open window
+    var pendingShield: String?            // app key the shield screen is up for
+    var stayRewards: [Date]?              // "Stay on track" payouts, capped per day
 }
 
 @MainActor @Observable
@@ -85,7 +90,7 @@ final class Store {
         let args = ProcessInfo.processInfo.arguments
         demo = args.contains { $0.hasPrefix("-demo") }
         if demo {
-            state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"))
+            state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"), shield: args.contains("-demoShield"))
         } else {
             state = (try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL))) ?? AppState()
         }
@@ -266,6 +271,83 @@ final class Store {
         save()
     }
 
+    // MARK: open limits
+
+    static let stayRewardsPerDay = 10
+
+    func intention(for key: String, now: Date = .now) -> Intention? {
+        liveIntentions(now: now).first { $0.key == key }
+    }
+
+    /// Deleted ones drop out at their removeFrom (tomorrow 00:00).
+    func liveIntentions(now: Date = .now) -> [Intention] {
+        (state.intentions ?? []).filter { $0.removeFrom.map { now < $0 } ?? true }
+    }
+
+    func decision(for key: String, now: Date = .now) -> ShieldDecision {
+        shield(intention: intention(for: key, now: now), opensToday: opens(on: now, state.opens?[key] ?? []),
+               allowUntil: state.allowUntil?[key], onPass: state.pass != nil, now: now)
+    }
+
+    /// Shortcuts automation for a named app, outside a session. True = bounce to Pit Lane.
+    func appOpened(_ app: String, now: Date = .now) -> Bool {
+        let key = appKey(app)
+        if state.pass != nil { return false }
+        if let u = state.allowUntil?[key], now < u { return false }      // its own "Open anyway" window
+        switch decision(for: key, now: now) {
+        case .allow:
+            return shouldBlock(inSession: false, paces: paces(now: now))  // behind on a goal still bounces
+        case .ask, .block:
+            state.pendingShield = key
+            save()
+            return true
+        }
+    }
+
+    /// Didn't open it. Pays one build minute, up to 10 a day; a second tap finds no shield and pays nothing.
+    func stayOnTrack(now: Date = .now) {
+        guard state.pendingShield != nil else { return }
+        state.pendingShield = nil
+        let today = (state.stayRewards ?? []).filter { Calendar.current.isDate($0, inSameDayAs: now) }
+        if today.count < Self.stayRewardsPerDay {
+            state.garage.add(minutes: 1)
+            state.stayRewards = today + [now]
+        }
+        save()
+    }
+
+    /// Counts the open and starts its window. Nil when it can't open (no stops left, or a double tap).
+    func openAnyway(now: Date = .now) -> Intention? {
+        guard let key = state.pendingShield, case .ask = decision(for: key, now: now), let i = intention(for: key, now: now) else { return nil }
+        let cutoff = now.addingTimeInterval(-60 * 86_400)
+        state.opens = (state.opens ?? [:]).mapValues { $0.filter { $0 > cutoff } }
+        state.opens![key, default: []].append(now)
+        state.allowUntil = (state.allowUntil ?? [:]).filter { $0.value > now }
+        state.allowUntil![key] = now.addingTimeInterval(Double(effectivePlan(i, now: now).minutesPerOpen) * 60)
+        state.pendingShield = nil
+        save()
+        return i
+    }
+
+    func saveIntention(app: String, plan: IntentionPlan, now: Date = .now) {
+        var list = liveIntentions(now: now)
+        if let idx = list.firstIndex(where: { $0.key == appKey(app) }) {
+            list[idx] = edit(list[idx], to: plan, now: now)
+            list[idx].removeFrom = nil                                  // editing it again cancels a pending delete
+        } else {
+            list.append(Intention(app: app.trimmingCharacters(in: .whitespacesAndNewlines), plan: plan, since: now))   // new = tighter: applies now
+        }
+        state.intentions = list
+        save()
+    }
+
+    /// Deleting loosens, so it waits until tomorrow too.
+    func removeIntention(_ id: UUID, now: Date = .now) {
+        guard let idx = state.intentions?.firstIndex(where: { $0.id == id }) else { return }
+        state.intentions![idx].removeFrom = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))
+        save()
+    }
+
     // MARK: edits
 
     func setNote(_ note: String, for id: UUID) {
@@ -282,7 +364,7 @@ final class Store {
 }
 
 extension AppState {
-    static func demo(running: Bool, pass: Bool, now: Date = .now) -> AppState {
+    static func demo(running: Bool, pass: Bool, shield: Bool = false, now: Date = .now) -> AppState {
         var s = AppState()
         let cats = s.categories.map(\.id)
         s.garage = Garage(buildMinutes: 2 * Garage.minutesPerPart + 18, bikesBuilt: 2, streak: 6, bestStreak: 11)
@@ -293,6 +375,13 @@ extension AppState {
             SessionRecord(start: now.addingTimeInterval(-28 * h), minutes: 45, categoryID: cats[2], outcome: .finished),
             SessionRecord(start: now.addingTimeInterval(-50 * h), minutes: 25, categoryID: cats[1], outcome: .crashed),
         ]
+        s.intentions = [
+            Intention(app: "Instagram", plan: IntentionPlan(opensPerDay: 10, minutesPerOpen: 5, days: IntentionPlan.everyDay), since: now.addingTimeInterval(-4 * 86_400)),
+            Intention(app: "TikTok", plan: IntentionPlan(opensPerDay: 3, minutesPerOpen: 10, days: [2, 3, 4, 5, 6]), since: now.addingTimeInterval(-86_400)),
+        ]
+        let today = Calendar.current.startOfDay(for: now)
+        s.opens = ["instagram": (0..<7).map { today.addingTimeInterval(Double($0) * 60) }]
+        if shield { s.pendingShield = "instagram" }
         if running || pass {
             s.active = ActiveSession(start: now.addingTimeInterval(-14 * 60), minutes: 45, categoryID: cats[0], strict: false)
         }

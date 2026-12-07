@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Garage
 
@@ -114,6 +115,7 @@ struct GoalsView: View {
                     .foregroundStyle(.primary)
                 }
                 .onDelete { store.deleteCategories(at: $0) }
+                IntentionsSection()
             }
             .scrollContentBackground(.hidden)
             .background(Theme.carbon.ignoresSafeArea())
@@ -297,7 +299,7 @@ struct BlockingSetupView: View {
         "Open Shortcuts → Automation → + → App.",
         "Choose the apps to block (Instagram, TikTok…). Leave \"Is Opened\" ticked. Never pick Pit Lane.",
         "Pick \"Run Immediately\" and turn off \"Notify When Run\". Tap Next → New Blank Automation.",
-        "Add action: Pit Lane → Blocked App Opened.",
+        "Add action: Pit Lane → Blocked App Opened. For an open limit, make one automation per app and type its name in App, the same as in Goals → Open limits.",
         "Add action: If → Result is true.",
         "Inside the If, add: Open App → Pit Lane. Done.",
     ]
@@ -314,6 +316,8 @@ struct BlockingSetupView: View {
             Section("How it works") {
                 Text("During a session, opening a blocked app is a warning the first time, a crash after that. Blocked apps also bounce you back here whenever you are behind on a weekly goal. Catch up and they open normally.")
                 Text("Need the bathroom or to answer a message? Take a pit stop or a DM pass first: the automation lets everything through while a break runs. Leave the automation on.")
+                Text("Open limits: outside a session, an app with a limit shows the shield. Stay on track pays a build minute. Open anyway uses one of the day's stops.")
+                Text("To stop blocking, delete the automation in Shortcuts. Deleting Pit Lane never locks an app.")
             }
         }
         .scrollContentBackground(.hidden)
@@ -390,5 +394,151 @@ struct PartnerSection: View {
         } header: { Text("Accountability partner") } footer: {
             Text("Your partner gets a ping on Android or iPhone through the free ntfy app. Pings say the goal, the minutes and what happened. Never your notes or apps. Anyone with the link can read them, so only send it to your partner.")
         }
+    }
+}
+
+// MARK: - Open limits
+
+struct IntentionsSection: View {
+    @Environment(Store.self) private var store
+    @State private var editing: Intention?
+    private static let blank = Intention(app: "", plan: IntentionPlan(opensPerDay: 10, minutesPerOpen: 5, days: IntentionPlan.everyDay), since: .now)
+
+    var body: some View {
+        let now = Date.now
+        let live = store.liveIntentions(now: now)
+        Section {
+            ForEach(live) { i in
+                let p = effectivePlan(i, now: now)
+                let used = opens(on: now, store.state.opens?[i.key] ?? [])
+                Button { editing = i } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(i.app).font(.headline)
+                            Spacer()
+                            Text("\(used) of \(p.opensPerDay) stops").font(Theme.readout(.title3))
+                        }
+                        Bar(value: Double(used) / Double(max(1, p.opensPerDay)), color: used >= p.opensPerDay ? Theme.red : Theme.amber, height: 6)
+                        Text("\(p.minutesPerOpen) min each · clean run \(intentionStreak(i, opens: store.state.opens?[i.key] ?? [], now: now)) days")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if i.removeFrom != nil {
+                            Text("Off from tomorrow.").font(.footnote).foregroundStyle(Theme.amber)
+                        } else if let n = i.next {
+                            Text("From tomorrow: \(n.opensPerDay) stops, \(n.minutesPerOpen) min.").font(.footnote).foregroundStyle(Theme.amber)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .foregroundStyle(.primary)
+            }
+            .onDelete { idx in idx.map { live[$0].id }.forEach { store.removeIntention($0) } }
+            Button("Add open limit", systemImage: "plus") { editing = Self.blank }
+                .sheet(item: $editing) { IntentionEditor(intention: $0, isNew: $0.app.isEmpty) }   // one presenter, not one per row
+        } header: { Text("Open limits") } footer: {
+            Text("Outside a session, the app shows a shield before it opens. Tighter limits start now, looser ones tomorrow.")
+        }
+    }
+}
+
+struct IntentionEditor: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State var intention: Intention
+    let isNew: Bool
+    private let week = [(2, "M"), (3, "T"), (4, "W"), (5, "T"), (6, "F"), (7, "S"), (1, "S")]
+
+    var body: some View {
+        let current = intention.next ?? intention.plan
+        NavigationStack {
+            Form {
+                if isNew {
+                    TextField("App name, e.g. Instagram", text: $intention.app).textInputAutocapitalization(.words)
+                } else {
+                    Text(intention.app).font(.headline)
+                }
+                Section {
+                    Stepper("**\(current.opensPerDay)** pit stops a day", value: plan(\.opensPerDay), in: 1...50)
+                    Stepper("**\(current.minutesPerOpen)** min each", value: plan(\.minutesPerOpen), in: 1...60)
+                    HStack {
+                        ForEach(week, id: \.0) { d in
+                            let on = current.days.contains(d.0)
+                            Button(d.1) { var p = current; if on { p.days.remove(d.0) } else { p.days.insert(d.0) }; set(p) }
+                                .font(.headline).frame(maxWidth: .infinity)
+                                .buttonStyle(.bordered).tint(on ? Theme.red : .gray)
+                                .accessibilityLabel(Calendar.current.weekdaySymbols[d.0 - 1] + (on ? ", on" : ", off"))
+                        }
+                    }
+                } header: { Text("\(intention.app.isEmpty ? "The app" : intention.app) gets") } footer: {
+                    Text(isNew ? "Starts now." : "Tighter starts now. Looser starts tomorrow. Today you race what you set.")
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { store.saveIntention(app: intention.app, plan: current); dismiss() }
+                        .disabled(intention.app.trimmingCharacters(in: .whitespaces).isEmpty || current.days.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// Edits go into a draft (`next`); the store decides on save whether it applies now or tomorrow.
+    private func set(_ p: IntentionPlan) { intention.next = p }
+    private func plan(_ k: WritableKeyPath<IntentionPlan, Int>) -> Binding<Int> {
+        Binding(get: { (intention.next ?? intention.plan)[keyPath: k] }, set: { var p = intention.next ?? intention.plan; p[keyPath: k] = $0; set(p) })
+    }
+}
+
+// MARK: - Shield
+
+/// Shown when an app with an open limit is opened outside a session.
+struct ShieldView: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let g = store.state.garage
+        let key = store.state.pendingShield ?? ""
+        let i = store.intention(for: key)
+        let name = i?.app ?? key.capitalized
+        let d = store.decision(for: key)
+        let streak = i.map { intentionStreak($0, opens: store.state.opens?[key] ?? [], now: .now) } ?? 0
+        ZStack {
+            Theme.carbon.ignoresSafeArea()
+            BikeRender(bike: g.bike, stage: g.partsDone, building: 0).opacity(0.35).blur(radius: 6)
+            VStack(spacing: 18) {
+                Spacer()
+                Text("\(name) again?").font(Theme.display(.largeTitle)).multilineTextAlignment(.center)
+                switch d {
+                case let .ask(used, cap):
+                    Text("\(used) of \(cap) stops used today").font(Theme.readout(.title2))
+                case let .block(cap):
+                    Text("\(cap) of \(cap) stops used. Pit lane's closed till tomorrow.").font(Theme.readout(.title3)).multilineTextAlignment(.center)
+                case .allow:
+                    EmptyView()
+                }
+                Label("Clean run \(streak) days", systemImage: "flame.fill").font(.headline).foregroundStyle(.secondary)
+                Spacer()
+                Button { store.stayOnTrack() } label: {
+                    Text("Stay on track").font(.title3.bold()).frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .sensoryFeedback(.success, trigger: store.state.pendingShield == nil)
+                if case .ask = d {
+                    Button("Open anyway") {
+                        guard let i = store.openAnyway() else { return }
+                        let mins = effectivePlan(i, now: .now).minutesPerOpen
+                        if let url = appURL(i.app) {
+                            UIApplication.shared.open(url) { ok in if !ok { store.warning = "Open \(i.app) yourself. You've got \(mins) min." } }
+                        } else {
+                            store.warning = "Open \(i.app) yourself. You've got \(mins) min."
+                        }
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 4)
+                }
+            }
+            .padding(24)
+        }
+        .preferredColorScheme(.dark)
     }
 }

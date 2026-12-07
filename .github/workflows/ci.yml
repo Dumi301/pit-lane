@@ -63,6 +63,7 @@ jobs:
           shot 5-goals -demo -tab 2
           shot 6-log -demo -tab 3
           shot 7-settings -demo -tab 4
+          shot 8-shield -demoShield -tab 0
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }

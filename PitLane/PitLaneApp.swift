@@ -23,6 +23,7 @@ struct PitLaneApp: App {
 }
 
 struct RootView: View {
+    @Environment(Store.self) private var store
     /// `-tab N` launch arg picks the starting tab (CI screenshots).
     @State private var tab: Int = {
         let a = ProcessInfo.processInfo.arguments
@@ -36,6 +37,9 @@ struct RootView: View {
             Tab("Goals", systemImage: "chart.bar", value: 2) { GoalsView() }
             Tab("Log", systemImage: "list.bullet", value: 3) { LogView() }
             Tab("Settings", systemImage: "gearshape", value: 4) { SettingsView() }
+        }
+        .fullScreenCover(isPresented: Binding(get: { store.state.pendingShield != nil }, set: { _ in })) {
+            ShieldView()
         }
     }
 }

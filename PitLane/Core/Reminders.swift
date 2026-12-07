@@ -21,6 +21,12 @@ enum Reminders {
             add(center, id: "pace-\(day)", title: "Pit Lane", body: body, at: fire, calendar: cal)
         }
 
+        // One minute left on an "Open anyway" window. Pit Lane can't close the app, so a heads-up is all it can do.
+        for (key, until) in state.allowUntil ?? [:] where until.addingTimeInterval(-60) > now {
+            let name = state.intentions?.first { $0.key == key }?.app ?? key
+            add(center, id: "timesup-\(key)", title: "1 min left on \(name)", body: "Box box. Close it and get back to work.", at: until.addingTimeInterval(-60), calendar: cal, seconds: true)
+        }
+
         // Sunday recap for the current week.
         let sunday = cal.date(byAdding: .day, value: 6, to: weekStart(of: now, calendar: cal))!
         if let fire = cal.date(bySettingHour: state.settings.recapHour, minute: 0, second: 0, of: sunday), fire > now {
@@ -51,10 +57,10 @@ enum Reminders {
             .reduce(0) { $0 + $1.minutes }
     }
 
-    private static func add(_ center: UNUserNotificationCenter, id: String, title: String, body: String, at date: Date, calendar: Calendar) {
+    private static func add(_ center: UNUserNotificationCenter, id: String, title: String, body: String, at date: Date, calendar: Calendar, seconds: Bool = false) {
         let content = UNMutableNotificationContent()
         content.title = title; content.body = body; content.sound = .default
-        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let comps = calendar.dateComponents(seconds ? [.year, .month, .day, .hour, .minute, .second] : [.year, .month, .day, .hour, .minute], from: date)
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
     }
 }

@@ -6,15 +6,19 @@ import AppIntents
 struct BlockedAppOpenedIntent: AppIntent {
     static let title: LocalizedStringResource = "Blocked App Opened"
     static let description = IntentDescription(
-        "Tells Pit Lane a blocked app was opened. During a session: first time is a warning, after that you crash. Returns true during a session or when you are behind on a weekly goal, so the shortcut can bounce you back to Pit Lane. Returns false during a pit stop or DM pass."
+        "Tells Pit Lane a blocked app was opened. During a session: first time is a warning, after that you crash. Returns true during a session or when you are behind on a weekly goal, so the shortcut can bounce you back to Pit Lane. Returns false during a pit stop or DM pass. With App set, outside a session it applies that app's open limit from Goals."
     )
     static let openAppWhenRun = false
+
+    /// Optional, so automations made before open limits keep working. Same name as in Goals → Open limits.
+    @Parameter(title: "App") var app: String?
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
         let store = Store.shared
         store.tick()
         let inSession = store.state.active != nil
+        if let app, !app.isEmpty, !inSession { return .result(value: store.appOpened(app)) }   // open limits
         store.blockedAppOpened()   // counts warning/crash only during a session, never on a pass
         await store.flushPartner() // send before iOS suspends the background process (5 s cap per alert)
         return .result(value: shouldBlock(inSession: inSession, paces: store.paces(), onPass: store.state.pass != nil))
