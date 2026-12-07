@@ -52,31 +52,30 @@ struct PitView: View {
 
     // MARK: hero
 
+    /// Streak + bike number sit in their own row under the status bar; the bike starts below it,
+    /// so nothing is drawn under the clock or the Dynamic Island. Renders fade into carbon, so no seam.
     private func hero(_ g: Garage, building: Double) -> some View {
-        BikeRender(bike: g.bike, stage: g.partsDone, building: building)
-            .overlay(alignment: .bottom) {
-                // Renders already fade into carbon; this only keeps the name legible over the floor, clear of the wheels.
-                LinearGradient(colors: [.clear, Theme.carbon.opacity(0.6), Theme.carbon], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
+        VStack(alignment: .trailing, spacing: 0) {
+            HStack(spacing: 14) {
+                Label("\(g.streak)", systemImage: "flame.fill").accessibilityLabel("Streak \(g.streak)")
+                Label("\(g.bikesBuilt + 1)", systemImage: "number").accessibilityLabel("Bike number \(g.bikesBuilt + 1)")
             }
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [Theme.carbon.opacity(0.75), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.2))
-            }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(g.bike.make).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Text(g.bike.model).font(Theme.display(.title)).lineLimit(1).minimumScaleFactor(0.7)
+            .font(Theme.readout(.subheadline, weight: .semibold))
+            .labelStyle(.titleAndIcon)
+            .padding(.horizontal).padding(.top, 60)
+            BikeRender(bike: g.bike, stage: g.partsDone, building: building)
+                .overlay(alignment: .bottom) {
+                    // Keeps the name legible over the floor, clear of the wheels.
+                    LinearGradient(colors: [.clear, Theme.carbon.opacity(0.6), Theme.carbon], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
                 }
-                .padding(.horizontal).padding(.bottom, 4)
-            }
-            .overlay(alignment: .topTrailing) {
-                HStack(spacing: 14) {
-                    Label("\(g.streak)", systemImage: "flame.fill").accessibilityLabel("Streak \(g.streak)")
-                    Label("\(g.bikesBuilt + 1)", systemImage: "number").accessibilityLabel("Bike number \(g.bikesBuilt + 1)")
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(g.bike.make).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(g.bike.model).font(Theme.display(.title)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .padding(.horizontal).padding(.bottom, 4)
                 }
-                .font(Theme.readout(.subheadline, weight: .semibold))
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal).padding(.top, 60)
-            }
+        }
     }
 
     /// Six segments, one per part: done = red, current = filling, ahead = rail.
