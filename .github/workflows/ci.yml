@@ -66,6 +66,8 @@ jobs:
           shot 8-shield -demoShield -tab 0
           shot 9-3d -demo3D -tab 0
           shot 10-3d-running -demo3D -demoRunning -tab 0
+          # SceneKit reports shader-modifier compile errors only in the app's log
+          xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process CONTAINS "Pit Lane"' > shots/10-3d-running.log 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }
