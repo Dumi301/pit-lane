@@ -182,7 +182,8 @@ struct Bike3D: UIViewRepresentable {
             SCNTransaction.animationDuration = out ? 0.6 : 0.9
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             for (i, p) in parts.enumerated() { p.position = out ? self.out[i] : rest[i] }
-            if !out { view?.pointOfView?.transform = home }
+            camera.camera?.fieldOfView = out ? 46 : 28.8          // zoom out so the flying parts stay in frame
+            if !out { view?.defaultCameraController.stopInertia(); view?.pointOfView?.transform = home }
             SCNTransaction.commit()
         }
 
