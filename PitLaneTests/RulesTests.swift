@@ -62,6 +62,10 @@ struct GarageTests {
     }
 }
 
+@Test func hoursReadsLikeAClock() {
+    #expect(hours(0) == "0h" && hours(45) == "45m" && hours(60) == "1h" && hours(90) == "1h 30m" && hours(600) == "10h")
+}
+
 struct PaceTests {
     var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Bucharest")!; return c }
     func date(_ s: String) -> Date { let f = ISO8601DateFormatter(); f.timeZone = cal.timeZone; f.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]; return f.date(from: s)! }

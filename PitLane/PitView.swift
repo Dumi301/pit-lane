@@ -13,6 +13,7 @@ struct PitView: View {
 
     var body: some View {
         let g = store.state.garage
+        ZStack(alignment: .top) {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -45,6 +46,9 @@ struct PitView: View {
         }
         .scrollIndicators(.hidden)
         .ignoresSafeArea(edges: .top)
+        // Status bar backdrop: the hero sits below it, scrolled text must not run under the clock.
+        Color.clear.frame(height: 0).background(Theme.carbon.ignoresSafeArea(edges: .top))
+        }
         .background(Theme.carbon.ignoresSafeArea())
         .alert("Warning", isPresented: Binding(get: { store.warning != nil }, set: { if !$0 { store.warning = nil } })) {
             Button("Back to work") { store.warning = nil }

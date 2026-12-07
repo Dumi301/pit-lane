@@ -165,7 +165,8 @@ func paceMessage(category: String, pace p: Pace) -> String? {
 }
 
 func hours(_ minutes: Int) -> String {
-    minutes % 60 == 0 ? "\(minutes / 60)h" : String(format: "%.1fh", Double(minutes) / 60)
+    let h = minutes / 60, m = minutes % 60
+    return m == 0 ? "\(h)h" : h == 0 ? "\(m)m" : "\(h)h \(m)m"
 }
 
 // MARK: - Accountability partner

@@ -97,8 +97,12 @@ final class Store {
         demo = args.contains { $0.hasPrefix("-demo") }
         if demo {
             state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"), shield: args.contains("-demoShield"))
+        } else if let saved = try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL)) {
+            state = saved
+            // A save from before the pledge shipped: this rider already committed, skip the first-launch screen.
+            if state.pledgedAt == nil { state.pledgedAt = .distantPast }
         } else {
-            state = (try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL))) ?? AppState()
+            state = AppState()
         }
     }
 
@@ -274,6 +278,13 @@ final class Store {
     /// New secret link: the old partner stops getting alerts. Pending alerts were for the old link, so they go.
     func resetPartnerLink() {
         state.settings.partnerTopic = Partner.newTopic()
+        state.partnerOutbox = nil
+        save()
+    }
+
+    /// Turn partner pings off: no topic means nothing is queued or sent.
+    func removePartner() {
+        state.settings.partnerTopic = nil
         state.partnerOutbox = nil
         save()
     }

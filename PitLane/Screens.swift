@@ -361,6 +361,7 @@ struct PartnerSection: View {
     @State private var ping: Bool?          // last test result: nil = not sent yet
     @State private var sending = false
     @State private var confirmReset = false
+    @State private var confirmRemove = false
 
     var body: some View {
         let s = Binding(get: { store.state.settings }, set: { store.updateSettings($0) })
@@ -392,6 +393,10 @@ struct PartnerSection: View {
                 Button("Reset link", role: .destructive) { confirmReset = true }
                     .confirmationDialog("New link? Whoever has the old one stops getting pings.", isPresented: $confirmReset, titleVisibility: .visible) {
                         Button("Reset link", role: .destructive) { store.resetPartnerLink(); ping = nil }
+                    }
+                Button("Remove partner", role: .destructive) { confirmRemove = true }
+                    .confirmationDialog("Stop all partner pings?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                        Button("Remove partner", role: .destructive) { store.removePartner(); ping = nil }
                     }
             } else {
                 Button("Create partner link") { store.resetPartnerLink() }
