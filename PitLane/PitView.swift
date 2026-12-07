@@ -29,7 +29,10 @@ struct PitView: View {
                             } else if let p = store.state.pass {
                                 breakOnly(p, now: ctx.date)
                             } else {
-                                setup
+                                VStack(alignment: .leading, spacing: 28) {
+                                    setup                       // Start stays first: one thumb, three seconds
+                                    QuestCard()
+                                }
                             }
                         }
                         .padding(.horizontal)
@@ -278,3 +281,87 @@ struct PitView: View {
         UIApplication.shared.open(inbox) { ok in if !ok { UIApplication.shared.open(app) } }
     }
 }
+
+// MARK: - Daily quest
+
+struct QuestCard: View {
+    @Environment(Store.self) private var store
+    @State private var sheet: QuestTask?
+
+    var body: some View {
+        let ticked = store.questTicked()
+        let track = onTrack(store.state.sessions, now: .now)
+        let done = ticked.count + (track ? 1 : 0)
+        let paid = store.questPaidToday()
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Daily quest").font(Theme.display(.headline))
+                Spacer()
+                Text(paid ? "+\(questReward) min bolted on" : "\(done)/3 · +\(questReward) min").font(Theme.readout(.subheadline, weight: .semibold))
+                    .foregroundStyle(paid ? .green : .secondary)
+            }
+            Bar(value: Double(done) / 3, color: paid ? .green : Theme.red, height: 4)
+            row("Yesterday's lap", "How the last day went", done: ticked.contains(QuestTask.lap.rawValue)) { sheet = .lap }
+            row("Pit board", "Today's line from the crew", done: ticked.contains(QuestTask.board.rawValue)) { sheet = .board }
+            row("Get on track", "Finish a \(onTrackMinutes)+ min session", done: track, action: nil)
+        }
+        .sheet(item: $sheet, onDismiss: nil) { t in
+            NavigationStack { t == .lap ? AnyView(lapSheet) : AnyView(boardSheet) }
+                .presentationDetents([.medium])
+                .onDisappear { store.tickQuest(t) }         // done when the sheet is dismissed
+        }
+    }
+
+    private func row(_ title: String, _ sub: String, done: Bool, action: (() -> Void)?) -> some View {
+        Button { action?() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(done ? .green : .secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.weight(.semibold)).strikethrough(done)
+                    Text(sub).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if action != nil, !done { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(action == nil)
+        .accessibilityValue(done ? "done" : "not done")
+    }
+
+    private var lapSheet: some View {
+        let y = Calendar.current.date(byAdding: .day, value: -1, to: .now)!
+        let r = lapReport(categories: store.state.categories, sessions: store.state.sessions, day: y)
+        let opened = (store.state.opens ?? [:]).values.reduce(0) { $0 + opens(on: y, $1) }
+        return List {
+            Section {
+                ForEach(r.lines, id: \.name) { l in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(l.name).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text("\(hours(l.minutes)) / \(hours(l.target))").font(Theme.readout(.subheadline))
+                        }
+                        Bar(value: Double(l.minutes) / Double(max(1, l.target)), color: l.minutes >= l.target ? .green : Theme.red)
+                    }
+                }
+            } footer: { Text("Target is a seventh of each weekly goal.") }
+            Section {
+                LabeledContent("Crashes", value: "\(r.crashes)")
+                LabeledContent("Open-limit stops used", value: "\(opened)")
+            }
+        }
+        .navigationTitle("Yesterday's lap")
+    }
+
+    private var boardSheet: some View {
+        Text(pitBoardLine(.now))
+            .font(Theme.display(.title2)).multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(24)
+            .navigationTitle("Pit board")
+    }
+}
+
+extension QuestTask: Identifiable { var id: Int { rawValue } }

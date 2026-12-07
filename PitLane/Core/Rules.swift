@@ -288,3 +288,79 @@ func payoutPreview(garage g: Garage, minutes: Int) -> String {
     let parts = (doneNow..<doneAfter).compactMap { BikePart(rawValue: $0)?.name }.joined(separator: ", ")
     return "\(parts) done" + (into > 0 ? " + \(into) min into \(next)" : "")
 }
+
+// MARK: - Daily quest (yesterday's lap · pit board · get on track) → +10 build minutes once a day
+
+enum QuestTask: Int, CaseIterable, Codable { case lap = 1, board, track }
+let questReward = 10, onTrackMinutes = 25
+
+/// "2026-12-07" in local time. Zero-padded, so keys sort as strings.
+func dayKey(_ d: Date, calendar: Calendar = .current) -> String {
+    let c = calendar.dateComponents([.year, .month, .day], from: d)
+    return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+}
+
+/// A timed (not hand-logged) session of 25+ min finished today.
+func onTrack(_ sessions: [SessionRecord], now: Date, calendar: Calendar = .current) -> Bool {
+    sessions.contains { $0.outcome == .finished && $0.manual != true && $0.minutes >= onTrackMinutes && calendar.isDate($0.start, inSameDayAs: now) }
+}
+
+func questComplete(ticked: Set<Int>, onTrack: Bool) -> Bool {
+    ticked.isSuperset(of: [QuestTask.lap.rawValue, QuestTask.board.rawValue]) && onTrack
+}
+
+/// Keeps the last 7 days' keys (today included) so the save doesn't grow forever.
+func recentDays<V>(_ d: [String: V], now: Date, calendar: Calendar = .current) -> [String: V] {
+    let oldest = dayKey(calendar.date(byAdding: .day, value: -6, to: now)!, calendar: calendar)
+    return d.filter { $0.key >= oldest }
+}
+
+struct LapLine: Equatable { var name: String; var minutes: Int; var target: Int }
+
+/// Yesterday per goal: minutes done against a seventh of the weekly goal.
+func lapReport(categories: [FocusCategory], sessions: [SessionRecord], day: Date, calendar: Calendar = .current) -> (lines: [LapLine], crashes: Int) {
+    let onDay = sessions.filter { calendar.isDate($0.start, inSameDayAs: day) }
+    let lines = categories.map { c in
+        LapLine(name: c.name, minutes: onDay.filter { $0.categoryID == c.id && $0.outcome == .finished }.reduce(0) { $0 + $1.minutes },
+                target: c.weeklyGoalMinutes / 7)
+    }
+    return (lines, onDay.filter { $0.outcome == .crashed }.count)
+}
+
+/// Pit board: one line a day, picked by day of year.
+let pitBoard = [
+    "One percent faster every lap. Don't cut scrolling to zero on day one. Beat yesterday.",
+    "Phone in another room. Lap times drop when the distraction isn't in the garage.",
+    "First session is the hardest. Start with 25 minutes and let the engine warm up.",
+    "Every scroll is a lap you didn't run. Count the laps instead.",
+    "Racers review the data after every session. Write one line on what you got done.",
+    "Bored? Good. Boredom is where the next idea comes from. Don't fill it with a feed.",
+    "Plan tomorrow's first session tonight. Grid position is decided before the race.",
+    "Notifications off during a session. The pit wall talks, the rider drives.",
+    "Tired brain wants a feed. Take a pit stop and walk instead. Feet over thumbs.",
+    "Hard task first, while the tyres are fresh.",
+    "Missed a day? Don't chase it twice as hard. Just get back on track today.",
+    "Small sessions add up. Six 30-minute laps build a whole bike.",
+    "Put the scrolling apps off the first screen. Make them a pit lane away.",
+    "If it takes under two minutes, do it now. Then get back in the session.",
+    "Sleep is the best upgrade. No phone in bed, faster lap tomorrow.",
+    "You don't need motivation, you need a start time. Pick one.",
+    "Racers don't check messages mid-corner. Messages wait for the DM pass.",
+    "The urge to open the app peaks and fades in about a minute. Ride it out.",
+    "Clean desk, clean lap. Move the clutter before you start.",
+    "Three focused hours beat eight distracted ones. Quality laps.",
+    "Done is a podium. Perfect is a DNF.",
+    "Water, light, air. Check the basics before blaming yourself for a slow lap.",
+    "Write the one thing that matters today. Everything else is a backmarker.",
+    "Scroll at the finish, never at the start. Earn it.",
+    "Your streak is a habit, not a score. Protect it with a short session on bad days.",
+    "Break the big task into parts. You build the frame before the bodywork.",
+    "When you crash, say what happened in one line and go again. No sulking in the gravel.",
+    "Mornings are qualifying. Get one session in before the phone gets you.",
+    "Compare yourself to last week's lap, not someone else's highlight reel.",
+    "The garage doesn't care how you feel. It cares if you showed up.",
+]
+
+func pitBoardLine(_ now: Date, calendar: Calendar = .current) -> String {
+    pitBoard[(calendar.ordinality(of: .day, in: .year, for: now) ?? 1) % pitBoard.count]
+}

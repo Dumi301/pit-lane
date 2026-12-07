@@ -283,3 +283,63 @@ struct PayoutTests {
         #expect(after.bikesBuilt == 1 && after.buildMinutes == 35)
     }
 }
+
+struct QuestTests {
+    var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Bucharest")!; return c }
+    func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))! }
+
+    @Test func needsAllThree() {
+        #expect(!questComplete(ticked: [1, 2], onTrack: false))
+        #expect(!questComplete(ticked: [1], onTrack: true))
+        #expect(questComplete(ticked: [2, 1], onTrack: true))
+    }
+
+    @Test func onTrackIsATimedSessionTodayOf25Plus() {
+        let id = UUID()
+        let s = [SessionRecord(start: at(7, 9), minutes: 25, categoryID: id, outcome: .finished)]
+        #expect(onTrack(s, now: at(7, 20), calendar: cal))
+        #expect(!onTrack(s, now: at(8, 0, 1), calendar: cal))                                   // midnight: new day
+        #expect(!onTrack([SessionRecord(start: at(7, 9), minutes: 60, categoryID: id, outcome: .finished, manual: true)], now: at(7, 20), calendar: cal))
+        #expect(!onTrack([SessionRecord(start: at(7, 9), minutes: 20, categoryID: id, outcome: .finished)], now: at(7, 20), calendar: cal))
+        #expect(!onTrack([SessionRecord(start: at(7, 9), minutes: 45, categoryID: id, outcome: .crashed)], now: at(7, 20), calendar: cal))
+    }
+
+    @Test func dayKeysSplitAtMidnightAndCleanupKeepsToday() {
+        #expect(dayKey(at(6, 23, 59), calendar: cal) == "2026-12-06" && dayKey(at(7, 0, 1), calendar: cal) == "2026-12-07")
+        let d = ["2026-11-30": 1, "2026-12-01": 2, "2026-12-07": 3]
+        #expect(recentDays(d, now: at(7, 0, 1), calendar: cal) == ["2026-12-01": 2, "2026-12-07": 3])
+    }
+
+    @Test func lapReportCountsOnlyThatDay() {
+        let c = FocusCategory(name: "School", weeklyGoalMinutes: 700)
+        let s = [SessionRecord(start: at(6, 10), minutes: 50, categoryID: c.id, outcome: .finished),
+                 SessionRecord(start: at(6, 23, 30), minutes: 20, categoryID: c.id, outcome: .crashed),
+                 SessionRecord(start: at(7, 0, 5), minutes: 40, categoryID: c.id, outcome: .finished)]
+        let r = lapReport(categories: [c], sessions: s, day: at(6, 12), calendar: cal)
+        #expect(r.lines == [LapLine(name: "School", minutes: 50, target: 100)] && r.crashes == 1)
+    }
+
+    @Test func pitBoardHasAFreshLineEachDay() {
+        #expect(pitBoard.count == 30 && pitBoardLine(at(6, 9), calendar: cal) != pitBoardLine(at(7, 9), calendar: cal))
+    }
+}
+
+@MainActor
+struct QuestStoreTests {
+    @Test func paysOnceAndOnlyWhenAllThreeAreDone() {
+        let store = Store.shared
+        guard store.state.active == nil, !store.questPaidToday() else { return }
+        let before = store.state.garage
+        store.tickQuest(.lap); store.tickQuest(.lap); store.tickQuest(.board)
+        if !onTrack(store.state.sessions, now: .now) { #expect(store.state.garage == before) }   // two of three: nothing yet
+        store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
+        store.tick(now: .now.addingTimeInterval(31 * 60))                                      // session finishes → quest complete
+        #expect(store.questPaidToday())
+        let paid = store.state.garage
+        store.tickQuest(.board)
+        store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
+        store.tick(now: .now.addingTimeInterval(31 * 60))
+        var expect = paid; expect.finish(minutes: 30)
+        #expect(store.state.garage.buildMinutes == expect.buildMinutes)                        // no second +10
+    }
+}

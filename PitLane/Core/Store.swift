@@ -69,6 +69,8 @@ struct AppState: Codable {
     var allowUntil: [String: Date]?       // app key -> end of the current open window
     var pendingShield: String?            // app key the shield screen is up for
     var stayRewards: [Date]?              // "Stay on track" payouts, capped per day
+    var questDone: [String: [Int]]?       // day key -> ticked QuestTask raw values (lap, board), last 7 days
+    var questPaid: [String]?              // day keys the +10 was paid on, last 7 days
 }
 
 @MainActor @Observable
@@ -219,6 +221,7 @@ final class Store {
         bikeCheck(bikes)
         state.active = nil
         lastEndedID = rec.id
+        payQuest()
         save()
     }
 
@@ -269,6 +272,31 @@ final class Store {
         state.settings.partnerTopic = Partner.newTopic()
         state.partnerOutbox = nil
         save()
+    }
+
+    // MARK: daily quest
+
+    func questTicked(now: Date = .now) -> Set<Int> { Set(state.questDone?[dayKey(now)] ?? []) }
+    func questPaidToday(now: Date = .now) -> Bool { state.questPaid?.contains(dayKey(now)) ?? false }
+
+    func tickQuest(_ t: QuestTask, now: Date = .now) {
+        let key = dayKey(now)
+        var days = recentDays(state.questDone ?? [:], now: now)
+        guard !(days[key] ?? []).contains(t.rawValue) else { return }    // double tap / second open
+        days[key, default: []].append(t.rawValue)
+        state.questDone = days
+        payQuest(now: now)
+        save()
+    }
+
+    /// Pays once a day, and only when all three are done. Called by the caller's save().
+    private func payQuest(now: Date = .now) {
+        let key = dayKey(now)
+        guard !questPaidToday(now: now), questComplete(ticked: questTicked(now: now), onTrack: onTrack(state.sessions, now: now)) else { return }
+        let bikes = state.garage.bikesBuilt
+        state.garage.add(minutes: questReward)
+        bikeCheck(bikes)
+        state.questPaid = (state.questPaid ?? []).filter { $0 >= dayKey(Calendar.current.date(byAdding: .day, value: -6, to: now)!) } + [key]
     }
 
     // MARK: open limits
