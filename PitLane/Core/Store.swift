@@ -96,7 +96,8 @@ final class Store {
         let args = ProcessInfo.processInfo.arguments
         demo = args.contains { $0.hasPrefix("-demo") }
         if demo {
-            state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"), shield: args.contains("-demoShield"))
+            state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"), shield: args.contains("-demoShield"),
+                          bike3D: args.contains("-demo3D"))
         } else if let saved = try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL)) {
             state = saved
             // A save from before the pledge shipped: this rider already committed, skip the first-launch screen.
@@ -425,10 +426,11 @@ final class Store {
 }
 
 extension AppState {
-    static func demo(running: Bool, pass: Bool, shield: Bool = false, now: Date = .now) -> AppState {
+    /// `bike3D`: first bike (the R6, the only one with a live 3D model) instead of bike #3, for CI shots of the 3D view.
+    static func demo(running: Bool, pass: Bool, shield: Bool = false, bike3D: Bool = false, now: Date = .now) -> AppState {
         var s = AppState()
         let cats = s.categories.map(\.id)
-        s.garage = Garage(buildMinutes: 2 * Garage.minutesPerPart + 18, bikesBuilt: 2, streak: 6, bestStreak: 11)
+        s.garage = Garage(buildMinutes: 2 * Garage.minutesPerPart + 18, bikesBuilt: bike3D ? 0 : 2, streak: 6, bestStreak: 11)
         let h: Double = 3600
         s.sessions = [
             SessionRecord(start: now.addingTimeInterval(-3 * h), minutes: 50, categoryID: cats[0], outcome: .finished, note: "Mate: integrale, 12 exercitii"),

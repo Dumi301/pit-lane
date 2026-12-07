@@ -64,6 +64,8 @@ jobs:
           shot 6-log -demo -tab 3
           shot 7-settings -demo -tab 4
           shot 8-shield -demoShield -tab 0
+          shot 9-3d -demo3D -tab 0
+          shot 10-3d-running -demo3D -demoRunning -tab 0
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }
