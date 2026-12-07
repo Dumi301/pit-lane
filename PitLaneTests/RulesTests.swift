@@ -377,9 +377,11 @@ struct RepairKitTests {
         var g = Garage(buildMinutes: 75, streak: 5, bestStreak: 5, repairKits: 1)
         g.crash(cost: .loseLastPart, at: t0)
         #expect(g.streak == 0 && g.buildMinutes == 30 && g.repairable(now: t0) == 5)
-        #expect(g.useRepairKit(now: t0.addingTimeInterval(23 * 3600)))
+        let first = g.useRepairKit(now: t0.addingTimeInterval(23 * 3600))
+        #expect(first)
         #expect(g.streak == 5 && g.buildMinutes == 30 && g.repairKits == 0)
-        #expect(!g.useRepairKit(now: t0.addingTimeInterval(23 * 3600)))      // never twice for one crash
+        let again = g.useRepairKit(now: t0.addingTimeInterval(23 * 3600))
+        #expect(!again)      // never twice for one crash
     }
 
     @Test func kitExpiresAfter24hAndNeverGoesNegative() {
@@ -388,7 +390,8 @@ struct RepairKitTests {
         #expect(g.repairable(now: t0.addingTimeInterval(24 * 3600)) == nil)
         var empty = Garage(streak: 3, repairKits: 0)
         empty.crash(cost: .wreckBuild, at: t0)
-        #expect(!empty.useRepairKit(now: t0) && empty.repairKits == 0)
+        let used = empty.useRepairKit(now: t0)
+        #expect(!used && empty.repairKits == 0)
         var noStreak = Garage(repairKits: 1)
         noStreak.crash(cost: .wreckBuild, at: t0)
         #expect(noStreak.repairable(now: t0) == nil)
@@ -398,7 +401,8 @@ struct RepairKitTests {
         var g = Garage(streak: 4, repairKits: 1)
         g.crash(cost: .loseLastPart, at: t0)
         g.finish(minutes: 30)                                                  // back on track before using the kit
-        #expect(g.useRepairKit(now: t0.addingTimeInterval(3600)) && g.streak == 5 && g.bestStreak == 5)
+        let repaired = g.useRepairKit(now: t0.addingTimeInterval(3600))
+        #expect(repaired && g.streak == 5 && g.bestStreak == 5)
     }
 }
 
