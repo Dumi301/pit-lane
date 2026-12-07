@@ -400,3 +400,30 @@ struct RepairKitTests {
         #expect(g.useRepairKit(now: t0.addingTimeInterval(3600)) && g.streak == 5 && g.bestStreak == 5)
     }
 }
+
+struct ScheduleTests {
+    @Test func oneWeeklyTriggerPerDay() {
+        let s = Schedule(emoji: "🏁", name: "Race", hour: 12, minute: 30, minutes: 120, weekdays: [7, 1])
+        #expect(scheduleTriggers(s) == [DateComponents(hour: 12, minute: 30, weekday: 1), DateComponents(hour: 12, minute: 30, weekday: 7)])
+    }
+
+    @Test func templatesFitTheStartSlider() {
+        #expect(Schedule.templates.allSatisfy { (10...120).contains($0.minutes) && !$0.weekdays.isEmpty })
+        // Pace 7 + recap 1 + every schedule on every day must stay under iOS's 64 pending notifications.
+        #expect(8 + Schedule.maxCount * 7 < 64)
+    }
+}
+
+@MainActor
+struct ScheduleStoreTests {
+    @Test func capsAtSixAndEditsInPlace() {
+        let store = Store.shared
+        for t in Schedule.templates + Schedule.templates { var n = t; n.id = UUID(); store.saveSchedule(n) }
+        #expect(store.state.schedules?.count == Schedule.maxCount)
+        var first = store.state.schedules![0]; first.minutes = 30
+        store.saveSchedule(first)
+        #expect(store.state.schedules?.count == Schedule.maxCount && store.state.schedules?[0].minutes == 30)
+        store.deleteSchedules(store.state.schedules!.map(\.id))
+        #expect(store.state.schedules?.isEmpty == true)
+    }
+}

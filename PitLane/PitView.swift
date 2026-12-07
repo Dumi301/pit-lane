@@ -107,7 +107,8 @@ struct PitView: View {
                 ForEach(store.state.categories) { Text($0.name).tag(Optional($0.id)) }
             }
             .pickerStyle(.segmented)
-            .onAppear { if categoryID == nil { categoryID = store.state.categories.first?.id } }
+            .onAppear { if categoryID == nil { categoryID = store.state.categories.first?.id }; applyPrefill() }
+            .onChange(of: store.prefill) { applyPrefill() }
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(Int(minutes))").font(.system(size: bigDigits, weight: .bold).monospacedDigit().width(.condensed))
@@ -143,6 +144,14 @@ struct PitView: View {
             .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
             .lineLimit(1).minimumScaleFactor(0.7)
         }
+    }
+
+    /// A tapped schedule reminder fills in the goal and minutes; D still presses Start.
+    private func applyPrefill() {
+        guard let s = store.prefill else { return }
+        minutes = Double(min(120, max(10, s.minutes)))
+        categoryID = s.categoryID.flatMap { id in store.state.categories.first { $0.id == id }?.id } ?? store.state.categories.first?.id
+        store.prefill = nil
     }
 
     @ViewBuilder private var breakButtons: some View {

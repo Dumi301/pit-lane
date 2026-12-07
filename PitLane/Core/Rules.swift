@@ -409,3 +409,32 @@ func bestDay(_ sessions: [SessionRecord], calendar: Calendar = .current) -> Int 
     Dictionary(grouping: sessions.filter { $0.outcome == .finished }) { calendar.startOfDay(for: $0.start) }
         .values.map { $0.reduce(0) { $0 + $1.minutes } }.max() ?? 0
 }
+
+// MARK: - Scheduled sessions
+
+/// A recurring session. No Screen Time API, so it's a reminder that opens a prefilled start sheet,
+/// or a Shortcuts "Time of Day" automation running Start Focus Session.
+struct Schedule: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var emoji: String
+    var name: String
+    var hour: Int
+    var minute: Int
+    var minutes: Int
+    var categoryID: UUID?       // nil = the first goal
+    var weekdays: Set<Int>      // Calendar weekdays: 1 = Sunday … 7 = Saturday
+
+    static let maxCount = 6     // iOS keeps 64 pending notifications; 6 × 7 days leaves room for the rest
+    static let templates = [
+        Schedule(emoji: "🌅", name: "Quali", hour: 6, minute: 0, minutes: 120, weekdays: [2, 3, 4, 5, 6]),
+        Schedule(emoji: "📚", name: "School stint", hour: 16, minute: 0, minutes: 90, weekdays: [2, 3, 4, 5, 6]),
+        Schedule(emoji: "🏋️", name: "Gym lap", hour: 7, minute: 30, minutes: 60, weekdays: [2, 4, 6]),
+        Schedule(emoji: "🔒", name: "Night garage lock", hour: 22, minute: 0, minutes: 45, weekdays: IntentionPlan.everyDay),
+        Schedule(emoji: "🏁", name: "Weekend race", hour: 12, minute: 30, minutes: 120, weekdays: [1, 7]),
+    ]
+}
+
+/// One weekly repeating trigger per weekday.
+func scheduleTriggers(_ s: Schedule) -> [DateComponents] {
+    s.weekdays.sorted().map { DateComponents(hour: s.hour, minute: s.minute, weekday: $0) }
+}

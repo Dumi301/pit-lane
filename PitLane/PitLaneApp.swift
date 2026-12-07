@@ -1,9 +1,12 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct PitLaneApp: App {
     @State private var store = Store.shared
     @Environment(\.scenePhase) private var phase
+
+    init() { UNUserNotificationCenter.current().delegate = NotificationRouter.shared }   // before launch finishes, so taps aren't lost
 
     var body: some Scene {
         WindowGroup {
@@ -38,6 +41,7 @@ struct RootView: View {
             Tab("Log", systemImage: "list.bullet", value: 3) { LogView() }
             Tab("Settings", systemImage: "gearshape", value: 4) { SettingsView() }
         }
+        .onChange(of: store.prefill) { if store.prefill != nil { tab = 0 } }
         .fullScreenCover(isPresented: Binding(get: { store.state.pendingShield != nil }, set: { _ in })) {
             ShieldView()
         }

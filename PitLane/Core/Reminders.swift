@@ -4,6 +4,23 @@ import UserNotifications
 /// Local notifications only (no push entitlement needed). Rebuilt from scratch on every state
 /// change, so message text is always computed from the latest data: the projection assumes no
 /// more progress until the reminder fires, and any session in between triggers a reschedule.
+/// Tapping a schedule reminder fills in the start controls.
+final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    static let shared = NotificationRouter()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let id = (response.notification.request.content.userInfo["schedule"] as? String).flatMap(UUID.init(uuidString:)) else { return }
+        await MainActor.run {
+            let store = Store.shared
+            store.prefill = store.state.schedules?.first { $0.id == id }
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+}
+
 enum Reminders {
     static func requestPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -25,6 +42,20 @@ enum Reminders {
         for (key, until) in state.allowUntil ?? [:] where until.addingTimeInterval(-60) > now {
             let name = state.intentions?.first { $0.key == key }?.app ?? key
             add(center, id: "timesup-\(key)", title: "1 min left on \(name)", body: "Box box. Close it and get back to work.", at: until.addingTimeInterval(-60), calendar: cal, seconds: true)
+        }
+
+        // Scheduled sessions: weekly repeating, tapping opens the start controls prefilled.
+        for s in state.schedules ?? [] {
+            let goal = state.categories.first { $0.id == s.categoryID } ?? state.categories.first
+            for (i, comps) in scheduleTriggers(s).enumerated() {
+                let content = UNMutableNotificationContent()
+                content.title = "\(s.emoji) \(s.name) starts now"
+                content.body = "\(s.minutes) min of \(goal?.name ?? "focus") · \(payoutPreview(garage: state.garage, minutes: s.minutes))"
+                content.sound = .default
+                content.userInfo = ["schedule": s.id.uuidString]
+                center.add(UNNotificationRequest(identifier: "sched-\(s.id)-\(i)", content: content,
+                                                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)))
+            }
         }
 
         // Sunday recap for the current week.

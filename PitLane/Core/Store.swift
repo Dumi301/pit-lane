@@ -71,6 +71,7 @@ struct AppState: Codable {
     var stayRewards: [Date]?              // "Stay on track" payouts, capped per day
     var questDone: [String: [Int]]?       // day key -> ticked QuestTask raw values (lap, board), last 7 days
     var questPaid: [String]?              // day keys the +10 was paid on, last 7 days
+    var schedules: [Schedule]?
 }
 
 @MainActor @Observable
@@ -82,6 +83,8 @@ final class Store {
     /// Set when a session just ended, so the UI can ask for the one-line note.
     var lastEndedID: UUID?
     var warning: String?
+    /// Set when a schedule reminder is tapped: the start controls fill in from it. Not saved.
+    var prefill: Schedule?
 
     static let fileURL = URL.documentsDirectory.appending(path: "pitlane.json")
 
@@ -278,6 +281,16 @@ final class Store {
         guard state.garage.useRepairKit(now: now) else { return }
         save()
     }
+
+    // MARK: schedules
+
+    func saveSchedule(_ s: Schedule) {
+        var list = state.schedules ?? []
+        if let i = list.firstIndex(where: { $0.id == s.id }) { list[i] = s } else if list.count < Schedule.maxCount { list.append(s) }
+        state.schedules = list
+        save()
+    }
+    func deleteSchedules(_ ids: [UUID]) { state.schedules?.removeAll { ids.contains($0.id) }; save() }
 
     // MARK: daily quest
 

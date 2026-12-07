@@ -117,6 +117,7 @@ struct GoalsView: View {
                 }
                 .onDelete { store.deleteCategories(at: $0) }
                 IntentionsSection()
+                SchedulesSection()
             }
             .scrollContentBackground(.hidden)
             .background(Theme.carbon.ignoresSafeArea())
@@ -314,6 +315,9 @@ struct BlockingSetupView: View {
                     }
                 }
             }
+            Section("Auto-start a schedule") {
+                Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")
+            }
             Section("How it works") {
                 Text("During a session, opening a blocked app is a warning the first time, a crash after that. Blocked apps also bounce you back here whenever you are behind on a weekly goal. Catch up and they open normally.")
                 Text("Need the bathroom or to answer a message? Take a pit stop or a DM pass first: the automation lets everything through while a break runs. Leave the automation on.")
@@ -446,8 +450,6 @@ struct IntentionEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var intention: Intention
     let isNew: Bool
-    private let week = [(2, "M"), (3, "T"), (4, "W"), (5, "T"), (6, "F"), (7, "S"), (1, "S")]
-
     var body: some View {
         let current = intention.next ?? intention.plan
         NavigationStack {
@@ -460,15 +462,7 @@ struct IntentionEditor: View {
                 Section {
                     Stepper("**\(current.opensPerDay)** pit stops a day", value: plan(\.opensPerDay), in: 1...50)
                     Stepper("**\(current.minutesPerOpen)** min each", value: plan(\.minutesPerOpen), in: 1...60)
-                    HStack {
-                        ForEach(week, id: \.0) { d in
-                            let on = current.days.contains(d.0)
-                            Button(d.1) { var p = current; if on { p.days.remove(d.0) } else { p.days.insert(d.0) }; set(p) }
-                                .font(.headline).frame(maxWidth: .infinity)
-                                .buttonStyle(.bordered).tint(on ? Theme.red : .gray)
-                                .accessibilityLabel(Calendar.current.weekdaySymbols[d.0 - 1] + (on ? ", on" : ", off"))
-                        }
-                    }
+                    WeekdayPicker(days: Binding(get: { current.days }, set: { var p = current; p.days = $0; set(p) }))
                 } header: { Text("\(intention.app.isEmpty ? "The app" : intention.app) gets") } footer: {
                     Text(isNew ? "Starts now." : "Tighter starts now. Looser starts tomorrow. Today you race what you set.")
                 }
@@ -541,5 +535,102 @@ struct ShieldView: View {
             .padding(24)
         }
         .preferredColorScheme(.dark)
+    }
+}
+
+/// M T W T F S S toggles over Calendar weekdays (1 = Sunday).
+struct WeekdayPicker: View {
+    @Binding var days: Set<Int>
+    private let week = [(2, "M"), (3, "T"), (4, "W"), (5, "T"), (6, "F"), (7, "S"), (1, "S")]
+    var body: some View {
+        HStack {
+            ForEach(week, id: \.0) { d in
+                let on = days.contains(d.0)
+                Button(d.1) { if on { days.remove(d.0) } else { days.insert(d.0) } }
+                    .font(.headline).frame(maxWidth: .infinity)
+                    .buttonStyle(.bordered).tint(on ? Theme.red : .gray)
+                    .accessibilityLabel(Calendar.current.weekdaySymbols[d.0 - 1] + (on ? ", on" : ", off"))
+            }
+        }
+    }
+}
+
+// MARK: - Schedules
+
+struct SchedulesSection: View {
+    @Environment(Store.self) private var store
+    @State private var editing: Schedule?
+
+    var body: some View {
+        let list = store.state.schedules ?? []
+        Section {
+            ForEach(list) { s in
+                Button { editing = s } label: {
+                    HStack(spacing: 12) {
+                        Text(s.emoji).font(.title2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.name).font(.headline)
+                            Text("\(String(format: "%02d:%02d", s.hour, s.minute)) · \(hours(s.minutes)) · \(days(s.weekdays))")
+                                .font(Theme.readout(.subheadline, weight: .regular)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+            .onDelete { idx in store.deleteSchedules(idx.map { list[$0].id }) }
+            if list.count < Schedule.maxCount {
+                Menu {
+                    ForEach(Schedule.templates, id: \.name) { t in
+                        Button("\(t.emoji) \(t.name) · \(String(format: "%02d:%02d", t.hour, t.minute)) · \(hours(t.minutes))") { var n = t; n.id = UUID(); editing = n }
+                    }
+                    Button("Blank") { editing = Schedule(emoji: "🏁", name: "", hour: 18, minute: 0, minutes: 45, weekdays: IntentionPlan.everyDay) }
+                } label: { Label("Add schedule", systemImage: "plus") }
+            }
+        } header: {
+            Text("Schedules").sheet(item: $editing) { ScheduleEditor(schedule: $0) }   // header is always there, even at the cap
+        } footer: {
+            Text("A reminder at the start time opens Pit Lane with the session filled in. To start it with no tap, see Settings → Set up blocking.")
+        }
+    }
+
+    private func days(_ d: Set<Int>) -> String {
+        d == IntentionPlan.everyDay ? "every day" : d == [2, 3, 4, 5, 6] ? "weekdays" : d == [1, 7] ? "weekends"
+            : [2, 3, 4, 5, 6, 7, 1].filter(d.contains).map { Calendar.current.shortWeekdaySymbols[$0 - 1] }.joined(separator: " ")
+    }
+}
+
+struct ScheduleEditor: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State var schedule: Schedule
+
+    var body: some View {
+        let time = Binding(
+            get: { Calendar.current.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: .now) ?? .now },
+            set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); schedule.hour = c.hour ?? 0; schedule.minute = c.minute ?? 0 })
+        NavigationStack {
+            Form {
+                HStack {
+                    TextField("🏁", text: $schedule.emoji).frame(width: 44)
+                    TextField("Name", text: $schedule.name)
+                }
+                DatePicker("Starts", selection: time, displayedComponents: .hourAndMinute)
+                Stepper("\(schedule.minutes) min", value: $schedule.minutes, in: 10...120, step: 5)
+                Picker("Goal", selection: Binding(get: { schedule.categoryID ?? store.state.categories.first?.id }, set: { schedule.categoryID = $0 })) {
+                    ForEach(store.state.categories) { Text($0.name).tag(Optional($0.id)) }
+                }
+                Section { WeekdayPicker(days: $schedule.weekdays) } footer: {
+                    Text(payoutPreview(garage: store.state.garage, minutes: schedule.minutes))
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { store.saveSchedule(schedule); dismiss() }
+                        .disabled(schedule.name.trimmingCharacters(in: .whitespaces).isEmpty || schedule.weekdays.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
