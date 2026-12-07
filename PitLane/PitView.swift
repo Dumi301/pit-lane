@@ -111,7 +111,7 @@ struct PitView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(current.map { "Stage \($0.rawValue + 1) of 6 · \($0.name)" } ?? "Finished").font(.headline)
                 Spacer()
-                Text("\(Int(partMinutes))/\(Garage.minutesPerPart) min").font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
+                Text("\(min(Int(partMinutes), Garage.minutesPerPart))/\(Garage.minutesPerPart) min")   // a session past the part's end banks the rest on finish.font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
