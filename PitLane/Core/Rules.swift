@@ -2,9 +2,25 @@ import Foundation
 
 // Pure game rules. No UI, no storage — everything here is unit-tested in PitLaneTests.
 
+/// Build order. Each part is one render stage (art/garage.py renders stage N = parts 1...N real).
 enum BikePart: Int, CaseIterable, Codable {
-    case frame, engine, wheels, fairings
-    var name: String { ["Frame", "Engine", "Wheels", "Fairings"][rawValue] }
+    case frame, engine, suspension, wheels, exhaust, bodywork
+    var name: String { ["Frame", "Engine", "Suspension", "Wheels", "Exhaust", "Bodywork"][rawValue] }
+}
+
+/// The lineup, built in this order and then round again. `id` matches the render file prefix.
+struct BikeModel: Equatable {
+    let id: String, make: String, model: String
+    static let lineup = [
+        BikeModel(id: "r6", make: "Yamaha", model: "YZF-R6"),
+        BikeModel(id: "zx6r", make: "Kawasaki", model: "Ninja ZX-6R"),
+        BikeModel(id: "r1", make: "Yamaha", model: "YZF-R1"),
+        BikeModel(id: "s1000rr", make: "BMW", model: "S 1000 RR"),
+        BikeModel(id: "v4sp", make: "Ducati", model: "Panigale V4 SP"),
+        BikeModel(id: "brutale", make: "MV Agusta", model: "Brutale 1000"),
+    ]
+    /// Bike number n (0-based, counting finished ones) in the lineup.
+    static func at(_ n: Int) -> BikeModel { lineup[n % lineup.count] }
 }
 
 enum FailCost: String, Codable, CaseIterable {
@@ -26,13 +42,22 @@ struct Garage: Codable, Equatable {
     var partsDone: Int { buildMinutes / Self.minutesPerPart }
     var nextPart: BikePart? { BikePart(rawValue: partsDone) }
 
+    var bike: BikeModel { BikeModel.at(bikesBuilt) }
+    /// 0...1 progress on the part being built now.
+    var partProgress: Double { Double(buildMinutes % Self.minutesPerPart) / Double(Self.minutesPerPart) }
+
     /// Finished session: progress carries over into the next bike.
     mutating func finish(minutes: Int) {
+        add(minutes: minutes)
+        streak += 1
+        bestStreak = max(bestStreak, streak)
+    }
+
+    /// Hand-logged time builds the bike but doesn't touch the streak (streak = timed sessions only).
+    mutating func add(minutes: Int) {
         buildMinutes += max(0, minutes)
         bikesBuilt += buildMinutes / Self.minutesPerBike
         buildMinutes %= Self.minutesPerBike
-        streak += 1
-        bestStreak = max(bestStreak, streak)
     }
 
     /// Crash: streak gone, and the build pays per the chosen fail cost.
@@ -84,8 +109,21 @@ func pace(goalMinutes: Int, doneMinutes: Int, now: Date, calendar: Calendar = .c
 
 /// Shortcuts blocking: bounce out of blocked apps during a session, or any time a goal is
 /// "firm"-behind (deficit >= 15% of the week's goal). A nudge-level lag doesn't block.
-func shouldBlock(inSession: Bool, paces: [Pace]) -> Bool {
-    inSession || paces.contains { $0.tone >= .firm }
+/// A running pit stop or DM pass lets everything through.
+func shouldBlock(inSession: Bool, paces: [Pace], onPass: Bool = false) -> Bool {
+    !onPass && (inSession || paces.contains { $0.tone >= .firm })
+}
+
+// MARK: - Breaks
+
+enum PassKind: String, Codable {
+    case pitStop, dm
+    var label: String { self == .pitStop ? "Pit stop" : "DM pass" }
+}
+
+/// Pit stops are rationed per calendar day; DM passes are not, they are only short.
+func pitStopsLeft(perDay: Int, startsToday: [Date], now: Date, calendar: Calendar = .current) -> Int {
+    max(0, perDay - startsToday.filter { calendar.isDate($0, inSameDayAs: now) }.count)
 }
 
 func paceMessage(category: String, pace p: Pace) -> String? {

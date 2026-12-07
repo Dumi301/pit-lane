@@ -14,6 +14,15 @@ struct SessionRecord: Codable, Identifiable {
     var categoryID: UUID
     var outcome: Outcome
     var note = ""
+    var manual: Bool?          // logged by hand (optional: old saves have no key)
+}
+
+/// A break from blocking. Pauses a running session for as long as it lasts.
+struct Pass: Codable, Equatable {
+    var kind: PassKind
+    var start: Date
+    var end: Date
+    static let pitStopMinutes = 20, pitStopsPerDay = 3, dmMinutes = 5
 }
 
 struct ActiveSession: Codable {
@@ -41,6 +50,9 @@ struct AppState: Codable {
     var active: ActiveSession?
     var garage = Garage()
     var settings = Settings()
+    // Added after v0.1: optional so existing saves still decode (a failed decode would reset everything).
+    var pass: Pass?
+    var passes: [Pass]?
 }
 
 @MainActor @Observable
@@ -55,12 +67,21 @@ final class Store {
 
     static let fileURL = URL.documentsDirectory.appending(path: "pitlane.json")
 
+    /// Demo mode (`-demo`, `-demoRunning`, `-demoPass` launch args) is for CI screenshots: fixed state, never saved.
+    let demo: Bool
+
     init() {
-        state = (try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL))) ?? AppState()
+        let args = ProcessInfo.processInfo.arguments
+        demo = args.contains { $0.hasPrefix("-demo") }
+        if demo {
+            state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"))
+        } else {
+            state = (try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL))) ?? AppState()
+        }
     }
 
     private func save() {
-        try? JSONEncoder().encode(state).write(to: Self.fileURL, options: .atomic)
+        if !demo { try? JSONEncoder().encode(state).write(to: Self.fileURL, options: .atomic) }
         onChange?(state)
     }
     /// Hook for side effects (notifications, widget, blocking) wired in PitLaneApp.
@@ -82,14 +103,61 @@ final class Store {
 
     func start(minutes: Int, categoryID: UUID, strict: Bool) {
         guard state.active == nil else { return }
+        if state.pass != nil { endPass() }
         state.active = ActiveSession(start: .now, minutes: minutes, categoryID: categoryID, strict: strict)
         save()
     }
 
-    /// Call on every foreground / tick: finishes the session once its time is up.
+    /// Call on every foreground / tick: expires a pass, then finishes the session once its time is up.
     func tick(now: Date = .now) {
-        guard let a = state.active, now >= a.end else { return }
+        if let p = state.pass, now >= p.end { endPass(at: p.end) }
+        guard state.pass == nil, let a = state.active, now >= a.end else { return }
         end(a, outcome: .finished)
+    }
+
+    /// Time left on the session; frozen while a pass is running.
+    func remaining(_ a: ActiveSession, now: Date = .now) -> TimeInterval {
+        max(0, a.end.timeIntervalSince(state.pass?.start ?? now))
+    }
+
+    // MARK: breaks
+
+    func pitStopsLeft(now: Date = .now) -> Int {
+        PitLane.pitStopsLeft(perDay: Pass.pitStopsPerDay,
+                             startsToday: (state.passes ?? []).filter { $0.kind == .pitStop }.map(\.start), now: now)
+    }
+
+    @discardableResult
+    func startPass(_ kind: PassKind, now: Date = .now) -> Bool {
+        guard state.pass == nil, kind == .dm || pitStopsLeft(now: now) > 0 else { return false }
+        let p = Pass(kind: kind, start: now, end: now.addingTimeInterval(Double(kind == .dm ? Pass.dmMinutes : Pass.pitStopMinutes) * 60))
+        state.pass = p
+        state.passes = (state.passes ?? []) + [p]
+        save()
+        return true
+    }
+
+    /// Back to work: the session's clock moves on by however long the break really lasted.
+    func endPass(at now: Date = .now) {
+        guard let p = state.pass else { return }
+        let paused = max(0, min(now, p.end).timeIntervalSince(p.start))
+        if var a = state.active { a.start.addTimeInterval(paused); state.active = a }
+        if var list = state.passes, !list.isEmpty { list[list.count - 1].end = min(now, p.end); state.passes = list }
+        state.pass = nil
+        save()
+    }
+
+    // MARK: manual time
+
+    /// Time done away from the timer. Counts toward goals and the build, not the streak.
+    func logManual(minutes: Int, categoryID: UUID, endingAt end: Date = .now, note: String = "") {
+        guard minutes > 0 else { return }
+        let rec = SessionRecord(start: end.addingTimeInterval(-Double(minutes) * 60), minutes: minutes,
+                                categoryID: categoryID, outcome: .finished, note: note, manual: true)
+        state.sessions.append(rec)
+        state.sessions.sort { $0.start > $1.start }
+        state.garage.add(minutes: minutes)
+        save()
     }
 
     func giveUp() {
@@ -99,7 +167,7 @@ final class Store {
 
     /// A blocked app was opened during the session (shield action or Shortcuts intent).
     func blockedAppOpened() {
-        guard var a = state.active else { return }
+        guard state.pass == nil, var a = state.active else { return }
         switch violation(afterPrior: a.violations) {
         case .warning:
             a.violations += 1
@@ -133,4 +201,27 @@ final class Store {
     }
     func deleteCategories(at offsets: IndexSet) { state.categories.remove(atOffsets: offsets); save() }
     func updateSettings(_ s: Settings) { state.settings = s; save() }
+}
+
+extension AppState {
+    static func demo(running: Bool, pass: Bool, now: Date = .now) -> AppState {
+        var s = AppState()
+        let cats = s.categories.map(\.id)
+        s.garage = Garage(buildMinutes: 2 * Garage.minutesPerPart + 18, bikesBuilt: 2, streak: 6, bestStreak: 11)
+        let h: Double = 3600
+        s.sessions = [
+            SessionRecord(start: now.addingTimeInterval(-3 * h), minutes: 50, categoryID: cats[0], outcome: .finished, note: "Mate: integrale, 12 exercitii"),
+            SessionRecord(start: now.addingTimeInterval(-26 * h), minutes: 60, categoryID: cats[0], outcome: .finished, note: "Romana: eseu", manual: true),
+            SessionRecord(start: now.addingTimeInterval(-28 * h), minutes: 45, categoryID: cats[2], outcome: .finished),
+            SessionRecord(start: now.addingTimeInterval(-50 * h), minutes: 25, categoryID: cats[1], outcome: .crashed),
+        ]
+        if running || pass {
+            s.active = ActiveSession(start: now.addingTimeInterval(-14 * 60), minutes: 45, categoryID: cats[0], strict: false)
+        }
+        if pass {
+            s.pass = Pass(kind: .pitStop, start: now.addingTimeInterval(-4 * 60), end: now.addingTimeInterval(16 * 60))
+            s.passes = [s.pass!]
+        }
+        return s
+    }
 }

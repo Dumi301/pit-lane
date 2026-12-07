@@ -2,3 +2,7 @@
 build/
 Support/
 .DS_Store
+art/models/
+art/hdri/
+art/tex/
+art/props/

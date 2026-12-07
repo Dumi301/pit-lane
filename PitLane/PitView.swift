@@ -1,81 +1,253 @@
 import SwiftUI
+import UIKit
 
 struct PitView: View {
     @Environment(Store.self) private var store
-    @State private var minutes = 25.0
+    @State private var minutes = 45.0
     @State private var categoryID: UUID?
     @State private var strict = false
     @State private var confirmGiveUp = false
     @State private var note = ""
+    @State private var logging = false
+    @ScaledMetric(relativeTo: .largeTitle) private var bigDigits: CGFloat = 84
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 24) {
-                Bike3DView(buildMinutes: store.state.garage.buildMinutes)
-                    .frame(height: 180)
-                if let a = store.state.active { running(a) } else { setup }
+        let g = store.state.garage
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let a = store.state.active
+                    // Live progress on the current part = banked minutes + this session so far.
+                    let live = a.map { min(Double($0.minutes), Double($0.minutes) - store.remaining($0, now: ctx.date) / 60) } ?? 0
+                    let partMinutes = Double(g.buildMinutes % Garage.minutesPerPart) + live
+                    VStack(alignment: .leading, spacing: 18) {
+                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)))
+                        stageStrip(g, partMinutes: partMinutes).padding(.horizontal)
+                        Group {
+                            if let a {
+                                if let p = store.state.pass { onBreak(p, a, now: ctx.date) } else { running(a, now: ctx.date) }
+                            } else if let p = store.state.pass {
+                                breakOnly(p, now: ctx.date)
+                            } else {
+                                setup
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    .onChange(of: ctx.date) { store.tick() }
+                }
+                paceBoard.padding(.horizontal)
             }
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.asphalt)
-            .navigationTitle("Pit Lane")
-            .toolbar { ToolbarItem { Label("\(store.state.garage.streak)", systemImage: "flame.fill").labelStyle(.titleAndIcon) } }
-            .alert("Warning", isPresented: Binding(get: { store.warning != nil }, set: { if !$0 { store.warning = nil } })) {
-                Button("Back to work") { store.warning = nil }
-            } message: { Text(store.warning ?? "") }
-            .sheet(isPresented: Binding(get: { store.lastEndedID != nil }, set: { if !$0 { store.lastEndedID = nil; note = "" } })) { noteSheet }
+            .padding(.bottom, 32)
         }
+        .scrollIndicators(.hidden)
+        .ignoresSafeArea(edges: .top)
+        .background(Theme.carbon.ignoresSafeArea())
+        .alert("Warning", isPresented: Binding(get: { store.warning != nil }, set: { if !$0 { store.warning = nil } })) {
+            Button("Back to work") { store.warning = nil }
+        } message: { Text(store.warning ?? "") }
+        .sheet(isPresented: Binding(get: { store.lastEndedID != nil }, set: { if !$0 { store.lastEndedID = nil; note = "" } })) { noteSheet }
+        .sheet(isPresented: $logging) { LogTimeSheet() }
     }
 
+    // MARK: hero
+
+    private func hero(_ g: Garage, building: Double) -> some View {
+        BikeRender(bike: g.bike, stage: g.partsDone, building: building)
+            .overlay(alignment: .bottom) {
+                // Renders already fade into carbon; this only keeps the name legible over the floor, clear of the wheels.
+                LinearGradient(colors: [.clear, Theme.carbon.opacity(0.6), Theme.carbon], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
+            }
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [Theme.carbon.opacity(0.75), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.2))
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(g.bike.make).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text(g.bike.model).font(Theme.display(.title)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .padding(.horizontal).padding(.bottom, 4)
+            }
+            .overlay(alignment: .topTrailing) {
+                HStack(spacing: 14) {
+                    Label("\(g.streak)", systemImage: "flame.fill").accessibilityLabel("Streak \(g.streak)")
+                    Label("\(g.bikesBuilt + 1)", systemImage: "number").accessibilityLabel("Bike number \(g.bikesBuilt + 1)")
+                }
+                .font(Theme.readout(.subheadline, weight: .semibold))
+                .labelStyle(.titleAndIcon)
+                .padding(.horizontal).padding(.top, 60)
+            }
+    }
+
+    /// Six segments, one per part: done = red, current = filling, ahead = rail.
+    private func stageStrip(_ g: Garage, partMinutes: Double) -> some View {
+        let current = g.nextPart
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 4) {
+                ForEach(BikePart.allCases, id: \.self) { part in
+                    Bar(value: part.rawValue < g.partsDone ? 1 : part == current ? partMinutes / Double(Garage.minutesPerPart) : 0, height: 6)
+                }
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(current.map { "Stage \($0.rawValue + 1) of 6 · \($0.name)" } ?? "Finished").font(.headline)
+                Spacer()
+                Text("\(Int(partMinutes))/\(Garage.minutesPerPart) min").font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: idle
+
     private var setup: some View {
-        VStack(spacing: 20) {
-            Picker("Category", selection: $categoryID) {
+        VStack(alignment: .leading, spacing: 20) {
+            Picker("Goal", selection: $categoryID) {
                 ForEach(store.state.categories) { Text($0.name).tag(Optional($0.id)) }
             }
             .pickerStyle(.segmented)
             .onAppear { if categoryID == nil { categoryID = store.state.categories.first?.id } }
 
-            Text("\(Int(minutes)) min").font(Theme.digits(56))
-            Slider(value: $minutes, in: 10...120, step: 5)
-            Toggle("Strict mode (no give up)", isOn: $strict)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(Int(minutes))").font(.system(size: bigDigits, weight: .bold).monospacedDigit().width(.condensed))
+                    .contentTransition(.numericText(value: minutes))
+                    .animation(.snappy, value: minutes)
+                Text("min").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Toggle(isOn: $strict) { Image(systemName: strict ? "lock.fill" : "lock.open") }
+                    .toggleStyle(.button).buttonBorderShape(.circle)
+                    .accessibilityLabel("Strict mode, no give up")
+            }
+            Slider(value: $minutes, in: 10...120, step: 5) { Text("Minutes") }
+                .sensoryFeedback(.selection, trigger: minutes)
 
             Button {
                 if let id = categoryID { store.start(minutes: Int(minutes), categoryID: id, strict: strict) }
             } label: {
-                Text("Start").font(.title2.bold()).frame(maxWidth: .infinity).padding(.vertical, 8)
+                Label("Start", systemImage: "flag.checkered").font(.title3.weight(.bold)).frame(maxWidth: .infinity).padding(.vertical, 10)
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
             .disabled(categoryID == nil)
+            .sensoryFeedback(.start, trigger: store.state.active != nil)
+
+            HStack(spacing: 10) {
+                Button { logging = true } label: { Label("Log time", systemImage: "plus").frame(maxWidth: .infinity) }
+                breakButtons
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+            .lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 
-    private func running(_ a: ActiveSession) -> some View {
-        VStack(spacing: 16) {
-            Text(store.category(a.categoryID)?.name ?? "").font(.headline).foregroundStyle(.secondary)
-            Text(timerInterval: Date.now...a.end, countsDown: true)
-                .font(Theme.digits(64)).monospacedDigit()
-            if let part = store.state.garage.nextPart { Text("Building: \(part.name)").foregroundStyle(.secondary) }
-            if !a.strict {
-                Button("Give up (crash)", role: .destructive) { confirmGiveUp = true }
-                    .confirmationDialog("Crash this session? Streak resets and the build pays.", isPresented: $confirmGiveUp, titleVisibility: .visible) {
-                        Button("Crash it", role: .destructive) { store.giveUp() }
+    @ViewBuilder private var breakButtons: some View {
+        let left = store.pitStopsLeft()
+        Button { store.startPass(.pitStop) } label: {
+            Label("Pit · \(left)", systemImage: "pause.circle").frame(maxWidth: .infinity)
+        }
+        .disabled(left == 0)
+        .accessibilityLabel("Pit stop, \(left) left today")
+        Button { store.startPass(.dm); openInstagramInbox() } label: {
+            Label("DMs", systemImage: "bubble.left").frame(maxWidth: .infinity)
+        }
+        .accessibilityLabel("DM pass, 5 minutes")
+    }
+
+    // MARK: running
+
+    private func running(_ a: ActiveSession, now: Date) -> some View {
+        let left = store.remaining(a, now: now)
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(clock(left)).font(.system(size: bigDigits * 1.15, weight: .bold).monospacedDigit().width(.condensed))
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy, value: Int(left))
+                .accessibilityLabel("\(Int(left / 60)) minutes left")
+            HStack {
+                Text(store.category(a.categoryID)?.name ?? "").font(.headline)
+                Spacer()
+                if a.strict { Label("Strict", systemImage: "lock.fill").font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Bar(value: 1 - left / (Double(a.minutes) * 60), height: 4)
+            HStack(spacing: 10) {
+                breakButtons
+                if !a.strict {
+                    Button(role: .destructive) { confirmGiveUp = true } label: { Label("Give up", systemImage: "xmark").frame(maxWidth: .infinity) }
+                        .confirmationDialog("Crash this session? Streak resets and the build pays.", isPresented: $confirmGiveUp, titleVisibility: .visible) {
+                            Button("Crash it", role: .destructive) { store.giveUp() }
+                        }
+                }
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+            .lineLimit(1).minimumScaleFactor(0.7)
+        }
+    }
+
+    // MARK: on a break
+
+    private func onBreak(_ p: Pass, _ a: ActiveSession, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            breakClock(p, now: now)
+            Text("Session paused · \(clock(store.remaining(a, now: now))) left").font(.headline).foregroundStyle(.secondary)
+            backToWork
+        }
+    }
+
+    private func breakOnly(_ p: Pass, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            breakClock(p, now: now)
+            Text("Blocking is off until the break ends.").font(.headline).foregroundStyle(.secondary)
+            backToWork
+        }
+    }
+
+    private func breakClock(_ p: Pass, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(p.kind.label, systemImage: p.kind == .dm ? "bubble.left.fill" : "pause.circle.fill")
+                .font(.headline).foregroundStyle(Theme.amber)
+            Text(clock(max(0, p.end.timeIntervalSince(now))))
+                .font(.system(size: bigDigits * 1.15, weight: .bold).monospacedDigit().width(.condensed))
+                .foregroundStyle(Theme.amber)
+                .contentTransition(.numericText(countsDown: true))
+        }
+    }
+
+    private var backToWork: some View {
+        Button { store.endPass() } label: {
+            Label("Back to work", systemImage: "flag.checkered").font(.title3.weight(.bold)).frame(maxWidth: .infinity).padding(.vertical, 10)
+        }
+        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+    }
+
+    // MARK: this week
+
+    private var paceBoard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("This week").font(Theme.display(.headline))
+            ForEach(store.state.categories) { c in
+                let done = store.doneMinutesThisWeek(c.id)
+                let p = pace(goalMinutes: c.weeklyGoalMinutes, doneMinutes: done, now: .now)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(c.name).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(hours(done)) / \(hours(c.weeklyGoalMinutes))").font(Theme.readout(.subheadline, weight: .semibold))
                     }
-            } else {
-                Label("Strict mode", systemImage: "lock.fill").foregroundStyle(.secondary)
+                    Bar(value: Double(done) / Double(max(1, c.weeklyGoalMinutes)), color: Theme.toneColor(p.tone))
+                }
+                .accessibilityElement(children: .combine)
             }
         }
-        // Re-check each second so the session finishes while the app is open.
-        .background(TimelineView(.periodic(from: .now, by: 1)) { ctx in Color.clear.onChange(of: ctx.date) { store.tick() } })
     }
+
+    // MARK: after a session
 
     private var noteSheet: some View {
         let rec = store.state.sessions.first { $0.id == store.lastEndedID }
+        let ok = rec?.outcome == .finished
         return NavigationStack {
             Form {
                 Section {
-                    Text(rec?.outcome == .finished ? "Finished. Part bolted on." : "Crashed. Streak reset.")
-                        .font(.title3.bold())
-                        .foregroundStyle(rec?.outcome == .finished ? .green : Theme.red)
+                    Label(ok ? "Finished. Part bolted on." : "Crashed. Streak reset.", systemImage: ok ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                        .font(.title3.bold()).foregroundStyle(ok ? .green : Theme.red)
                 }
                 Section("What did you get done?") { TextField("One line", text: $note) }
             }
@@ -87,5 +259,15 @@ struct PitView: View {
             }
         }
         .presentationDetents([.medium])
+        .sensoryFeedback(ok ? .success : .error, trigger: store.lastEndedID)
+    }
+
+    private func clock(_ t: TimeInterval) -> String {
+        let s = Int(t.rounded(.up)); return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    private func openInstagramInbox() {
+        let inbox = URL(string: "instagram://direct-inbox")!, app = URL(string: "instagram://app")!
+        UIApplication.shared.open(inbox) { ok in if !ok { UIApplication.shared.open(app) } }
     }
 }

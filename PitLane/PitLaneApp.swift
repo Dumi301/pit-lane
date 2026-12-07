@@ -11,29 +11,68 @@ struct PitLaneApp: App {
                 .environment(store)
                 .preferredColorScheme(.dark)
                 .tint(Theme.red)
-                .onChange(of: phase) { if phase == .active { store.tick(); Reminders.reschedule(store.state) } }
+                .onChange(of: phase) { if phase == .active, !store.demo { store.tick(); Reminders.reschedule(store.state) } }
                 .task {
+                    guard !store.demo else { return }      // no permission alert over CI screenshots
                     Reminders.requestPermission()
-                    store.onChange = { Reminders.reschedule($0) }
+                    store.onChange = { [store] in Reminders.reschedule($0); LiveBridge.sync($0, store: store) }
+                    LiveBridge.sync(store.state, store: store)
                 }
         }
     }
 }
 
 struct RootView: View {
+    /// `-tab N` launch arg picks the starting tab (CI screenshots).
+    @State private var tab: Int = {
+        let a = ProcessInfo.processInfo.arguments
+        return a.firstIndex(of: "-tab").flatMap { a.indices.contains($0 + 1) ? Int(a[$0 + 1]) : nil } ?? 0
+    }()
+
     var body: some View {
-        TabView {
-            Tab("Pit", systemImage: "flag.checkered") { PitView() }
-            Tab("Garage", systemImage: "wrench.and.screwdriver") { GarageView() }
-            Tab("Goals", systemImage: "chart.bar") { GoalsView() }
-            Tab("Log", systemImage: "list.bullet") { LogView() }
-            Tab("Settings", systemImage: "gearshape") { SettingsView() }
+        TabView(selection: $tab) {
+            Tab("Pit", systemImage: "flag.checkered", value: 0) { PitView() }
+            Tab("Garage", systemImage: "wrench.and.screwdriver", value: 1) { GarageView() }
+            Tab("Goals", systemImage: "chart.bar", value: 2) { GoalsView() }
+            Tab("Log", systemImage: "list.bullet", value: 3) { LogView() }
+            Tab("Settings", systemImage: "gearshape", value: 4) { SettingsView() }
         }
     }
 }
 
 enum Theme {
-    static let red = Color(red: 0.90, green: 0.22, blue: 0.16)
-    static let asphalt = Color(red: 0.07, green: 0.07, blue: 0.08)
-    static func digits(_ size: CGFloat) -> Font { .system(size: size, weight: .bold, design: .monospaced) }
+    static let red = Color(red: 0.91, green: 0.16, blue: 0.13)
+    static let carbon = Color(red: 0.035, green: 0.035, blue: 0.04)
+    static let rail = Color.white.opacity(0.10)            // empty track of a bar, hairlines
+    static let amber = Color(red: 1.0, green: 0.72, blue: 0.18)
+
+    /// Telemetry numerals: SF, tabular, condensed so big times stay narrow.
+    static func readout(_ style: Font.TextStyle, weight: Font.Weight = .bold) -> Font {
+        .system(style, weight: weight).monospacedDigit().width(.condensed)
+    }
+    /// Display voice for bike names and headings: SF Expanded, heavy.
+    static func display(_ style: Font.TextStyle) -> Font { .system(style, weight: .heavy).width(.expanded) }
+
+    static func toneColor(_ t: Tone) -> Color {
+        switch t { case .onPace: .green; case .nudge: amber; case .firm, .harsh: red }
+    }
+}
+
+/// A thin telemetry bar: rail + fill.
+struct Bar: View {
+    var value: Double           // 0...1
+    var color: Color = Theme.red
+    var height: CGFloat = 4
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.rail)
+                Capsule().fill(color).frame(width: max(height, g.size.width * min(1, max(0, value))))
+                    .opacity(value > 0 ? 1 : 0)
+            }
+        }
+        .frame(height: height)
+        .accessibilityElement()
+        .accessibilityValue("\(Int(min(1, max(0, value)) * 100)) percent")
+    }
 }
