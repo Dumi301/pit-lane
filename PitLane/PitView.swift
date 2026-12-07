@@ -225,9 +225,37 @@ struct PitView: View {
 
     // MARK: this week
 
+    /// Mon–Sun pills: filled = finished time that day, ring = today.
+    private var weekStrip: some View {
+        let cal = Calendar.current, now = Date.now
+        let totals = dayTotals(store.state.sessions, week: now)
+        let todayIndex = cal.dateComponents([.day], from: weekStart(of: now), to: cal.startOfDay(for: now)).day ?? 0
+        let best = bestDay(store.state.sessions)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                ForEach(0..<7, id: \.self) { i in
+                    let day = cal.date(byAdding: .day, value: i, to: weekStart(of: now))!
+                    VStack(spacing: 4) {
+                        Text(day.formatted(.dateTime.weekday(.narrow))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Circle()
+                            .fill(totals[i] > 0 ? Theme.red : .clear)
+                            .overlay(Circle().strokeBorder(i == todayIndex ? Color.white : Theme.rail, lineWidth: i == todayIndex ? 2 : 1.5))
+                            .frame(width: 26, height: 26)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement()
+                    .accessibilityLabel("\(day.formatted(.dateTime.weekday(.wide))), \(totals[i] > 0 ? hours(totals[i]) : "nothing")")
+                }
+            }
+            Text("Today \(hours(totals[min(6, max(0, todayIndex))])) · best day \(best > 0 ? hours(best) : "not set yet")")
+                .font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
+        }
+    }
+
     private var paceBoard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("This week").font(Theme.display(.headline))
+            weekStrip
             ForEach(store.state.categories) { c in
                 let done = store.doneMinutesThisWeek(c.id)
                 let p = pace(goalMinutes: c.weeklyGoalMinutes, doneMinutes: done, now: .now)

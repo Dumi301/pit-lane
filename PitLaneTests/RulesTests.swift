@@ -343,3 +343,20 @@ struct QuestStoreTests {
         #expect(store.state.garage.buildMinutes == expect.buildMinutes)                        // no second +10
     }
 }
+
+struct WeekStripTests {
+    @Test func totalsPerDayMondayFirstAcrossDST() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/Bucharest")!
+        func at(_ m: Int, _ d: Int, _ h: Int, _ mi: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: m, day: d, hour: h, minute: mi))! }
+        let id = UUID()
+        // Week of Mon Oct 19 – Sun Oct 25 2026; clocks go back on Sun Oct 25 (a 25 h day).
+        let s = [SessionRecord(start: at(10, 19, 9), minutes: 50, categoryID: id, outcome: .finished),
+                 SessionRecord(start: at(10, 19, 23, 59), minutes: 10, categoryID: id, outcome: .finished, manual: true),
+                 SessionRecord(start: at(10, 20, 0, 1), minutes: 30, categoryID: id, outcome: .finished),
+                 SessionRecord(start: at(10, 21, 10), minutes: 45, categoryID: id, outcome: .crashed),
+                 SessionRecord(start: at(10, 25, 23, 30), minutes: 25, categoryID: id, outcome: .finished)]
+        #expect(dayTotals(s, week: at(10, 22, 12), calendar: cal) == [60, 30, 0, 0, 0, 0, 25])
+        #expect(bestDay(s, calendar: cal) == 60)
+        #expect(bestDay([], calendar: cal) == 0)
+    }
+}

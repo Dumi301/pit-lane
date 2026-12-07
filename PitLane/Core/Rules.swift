@@ -364,3 +364,20 @@ let pitBoard = [
 func pitBoardLine(_ now: Date, calendar: Calendar = .current) -> String {
     pitBoard[(calendar.ordinality(of: .day, in: .year, for: now) ?? 1) % pitBoard.count]
 }
+
+// MARK: - Week strip
+
+/// Finished minutes (timed + hand-logged) per day, Monday first. Days step by calendar, so DST weeks still have 7.
+func dayTotals(_ sessions: [SessionRecord], week now: Date, calendar: Calendar = .current) -> [Int] {
+    let start = weekStart(of: now, calendar: calendar)
+    return (0..<7).map { i in
+        let day = calendar.date(byAdding: .day, value: i, to: start)!
+        return sessions.filter { $0.outcome == .finished && calendar.isDate($0.start, inSameDayAs: day) }.reduce(0) { $0 + $1.minutes }
+    }
+}
+
+/// Best single day ever, in finished minutes.
+func bestDay(_ sessions: [SessionRecord], calendar: Calendar = .current) -> Int {
+    Dictionary(grouping: sessions.filter { $0.outcome == .finished }) { calendar.startOfDay(for: $0.start) }
+        .values.map { $0.reduce(0) { $0 + $1.minutes } }.max() ?? 0
+}
