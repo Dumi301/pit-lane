@@ -119,7 +119,7 @@ struct Bike3D: UIViewRepresentable {
                 float fresh = 1.0 - smoothstep(0.0, 0.1, fill - n);
                 _output.color.rgb += float3(1.0, 0.25, 0.15) * (fresh * 1.2 + 0.15) * pulse;
                 """]
-            d.setValue(NSNumber(value: 0), forKey: "fill")
+            d.setValue(NSNumber(value: Float(0)), forKey: "fill")   // always Float: SceneKit drops a uniform whose type changes
             return d
         }
 
@@ -150,7 +150,7 @@ struct Bike3D: UIViewRepresentable {
             }
             if built < parts.count {
                 parts[built].enumerateHierarchy { n, _ in
-                    n.geometry?.materials.forEach { $0.setValue(NSNumber(value: frac), forKey: "fill") }
+                    n.geometry?.materials.forEach { $0.setValue(NSNumber(value: Float(frac)), forKey: "fill") }
                 }
             }
             view?.rendersContinuously = frac > 0              // the glow pulses only while a step builds
