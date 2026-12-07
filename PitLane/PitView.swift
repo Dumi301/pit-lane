@@ -55,10 +55,11 @@ struct PitView: View {
     private func hero(_ g: Garage, building: Double) -> some View {
         BikeRender(bike: g.bike, stage: g.partsDone, building: building)
             .overlay(alignment: .bottom) {
-                LinearGradient(colors: [.clear, Theme.carbon.opacity(0.7), Theme.carbon], startPoint: .init(x: 0.5, y: 0.45), endPoint: .bottom)
+                // Renders already fade into carbon; this only keeps the name legible over the floor, clear of the wheels.
+                LinearGradient(colors: [.clear, Theme.carbon.opacity(0.6), Theme.carbon], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
             }
             .overlay(alignment: .top) {
-                LinearGradient(colors: [Theme.carbon.opacity(0.75), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35))
+                LinearGradient(colors: [Theme.carbon.opacity(0.75), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.2))
             }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 2) {

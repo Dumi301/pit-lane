@@ -13,4 +13,4 @@ S1000RR and Brutale use Sketchfab's converted GLB (4K textures); the originals s
 
 # Environment
 
-- **autoshop_01** HDRI by Poly Haven, CC0, https://polyhaven.com/a/autoshop_01 (downloaded into art/hdri, git-ignored)
+None: a plain lit studio (art/garage.py), no HDRI or textures. The R1's paddock stand is reused under the four bikes that ship without one.

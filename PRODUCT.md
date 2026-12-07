@@ -23,7 +23,7 @@ Forest-style focus app, but free, with an allowlist via a Shortcuts automation, 
 
 ## Capabilities and Constraints
 - Timed sessions, manual time logging, pit stop + DM pass, weekly goals, local notifications, App Shortcuts, Live Activity + widget (planned in the original plan).
-- Bike lineup: Yamaha R6, Kawasaki ZX-6R (stand-in for the ZX-4RR), Yamaha R1, BMW S1000RR, Ducati V4 SP, MV Agusta Brutale 1000 (stand-in for an F3/F4). Renders from Sketchfab models (CC BY / CC BY-NC-SA, credited in art/CREDITS.md) in a CC0 Poly Haven workshop HDRI.
+- Bike lineup: Yamaha R6, Kawasaki ZX-6R (stand-in for the ZX-4RR), Yamaha R1, BMW S1000RR, Ducati V4 SP, MV Agusta Brutale 1000 (stand-in for an F3/F4). Renders from Sketchfab models (CC BY / CC BY-NC-SA, credited in art/CREDITS.md) in a dark studio, each bike on a rear paddock stand.
 
 ## Brand Commitments
 - Name: Pit Lane. Theme: motorbike garage. Copy voice: blunt, racing slang, escalates when behind ("Screentime is a sin").
