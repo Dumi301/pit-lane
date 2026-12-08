@@ -211,7 +211,7 @@ struct Bike3D: UIViewRepresentable {
         @objc func move(_ g: UIPanGestureRecognizer) {
             guard let v = view, g.state == .changed, let fov = camera.camera?.fieldOfView else { return }
             let d = g.translation(in: v); g.setTranslation(.zero, in: v)
-            let dist = simd_distance(SIMD3(camera.worldPosition), SIMD3(v.defaultCameraController.target))
+            let dist = simd_distance(SIMD3<Float>(camera.worldPosition), SIMD3<Float>(v.defaultCameraController.target))
             let perPoint = 2 * dist * Float(tan(fov * .pi / 360)) / Float(max(v.bounds.width, 1))   // metres per point at the bike
             v.defaultCameraController.translateInCameraSpaceBy(x: -Float(d.x) * perPoint, y: Float(d.y) * perPoint, z: 0)
         }
