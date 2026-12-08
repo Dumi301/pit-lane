@@ -10,6 +10,9 @@ struct PitView: View {
     @State private var note = ""
     @State private var logging = false
     @State private var exploded = false
+    @State private var heroWidth: CGFloat = 390
+    @State private var heroPull: CGFloat = 0          // extra height the user left the bike box at, via the tab
+    @GestureState private var tabDrag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var bigDigits: CGFloat = 84
 
@@ -74,6 +77,40 @@ struct PitView: View {
 
     // MARK: hero
 
+    /// Tallest the bike box gets: 4:5, room for the whole exploded bike.
+    private var heroMaxExtra: CGFloat { heroWidth * (5 / 4 - 10 / 16) }
+    private var heroExtra: CGFloat {
+        let pulled = min(max(heroPull + tabDrag, 0), heroMaxExtra)
+        return exploded ? max(pulled, heroMaxExtra) : pulled
+    }
+    private var heroSpring: Animation { reduceMotion ? .smooth(duration: 0.3) : .spring(duration: 0.55, bounce: 0.18) }
+
+    /// Pull-down tab under the bike: drag to set the box height, let go and it springs to short or tall; tap flips.
+    private var heroTab: some View {
+        let tall = heroPull > heroMaxExtra / 2
+        return Capsule()
+            .fill(.secondary)
+            .frame(width: 40, height: 5)
+            .frame(maxWidth: .infinity, minHeight: 28)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($tabDrag) { v, s, _ in s = v.translation.height }
+                    .onEnded { v in
+                        let end = abs(v.translation.height) < 4 ? (tall ? 0 : heroMaxExtra)        // a tap flips it
+                            : heroPull + v.predictedEndTranslation.height > heroMaxExtra / 2 ? heroMaxExtra : 0
+                        heroPull += v.translation.height           // hand over from the live drag without a jump
+                        withAnimation(heroSpring) { heroPull = end }
+                    }
+            )
+            .sensoryFeedback(.impact(weight: .light), trigger: tall)
+            .accessibilityElement()
+            .accessibilityLabel("Bike view size")
+            .accessibilityValue(tall ? "Tall" : "Short")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { withAnimation(heroSpring) { heroPull = tall ? 0 : heroMaxExtra } }
+    }
+
     /// Streak + bike number sit in their own row under the status bar; the bike starts below it,
     /// so nothing is drawn under the clock or the Dynamic Island. Renders fade into carbon, so no seam.
     private func hero(_ g: Garage, building: Double, minutes: Double) -> some View {
@@ -88,11 +125,13 @@ struct PitView: View {
             Group {
                 if Bike3D.available(g.bike.id) {
                     let built = steps(minutes)
-                    // Exploded, the bike's box grows taller in place so no part flies out of frame.
+                    // Exploded, the box grows to its tallest in place so no part flies out of frame;
+                    // the tab under it sets how tall it sits the rest of the time.
                     Bike3D(bike: g.bike.id, steps: built, building: building3D) { out in
-                        withAnimation(reduceMotion ? .smooth(duration: 0.3) : .spring(duration: 0.55, bounce: 0.18)) { exploded = out }
+                        withAnimation(heroSpring) { exploded = out }
                     }
-                        .aspectRatio(exploded ? 4 / 5 : 16 / 10, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: heroWidth * 10 / 16 + heroExtra)
                         .sensoryFeedback(.impact(weight: .heavy), trigger: Int(built))
                         .accessibilityElement()
                         .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(built)) of \(Bike3D.stepCount) parts built. Touch to explode and turn it.")
@@ -113,7 +152,9 @@ struct PitView: View {
                     .padding(.horizontal).padding(.bottom, 4)
                     .allowsHitTesting(false)
                 }
+            if Bike3D.available(g.bike.id) { heroTab }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { heroWidth = $0 }
     }
 
     /// Six segments, one per part: done = red, current = filling, ahead = rail.

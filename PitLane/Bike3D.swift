@@ -32,6 +32,12 @@ struct Bike3D: UIViewRepresentable {
         v.allowsCameraControl = true
         v.defaultCameraController.interactionMode = .orbitTurntable
         v.defaultCameraController.target = Coordinator.centre
+        // One finger turns it (SceneKit's own pan, capped at one finger); two fingers move it (ours, below).
+        v.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer }.forEach { $0.maximumNumberOfTouches = 1 }
+        let move = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.move(_:)))
+        move.minimumNumberOfTouches = 2
+        move.delegate = c
+        v.addGestureRecognizer(move)
         let touch = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.touch(_:)))
         touch.minimumPressDuration = 0
         touch.cancelsTouchesInView = false
@@ -201,7 +207,20 @@ struct Bike3D: UIViewRepresentable {
             }
         }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        /// Two-finger drag slides the bike across the screen (the camera moves the other way), pinch still zooms.
+        @objc func move(_ g: UIPanGestureRecognizer) {
+            guard let v = view, g.state == .changed, let fov = camera.camera?.fieldOfView else { return }
+            let d = g.translation(in: v); g.setTranslation(.zero, in: v)
+            let dist = simd_distance(SIMD3(camera.worldPosition), SIMD3(v.defaultCameraController.target))
+            let perPoint = 2 * dist * Float(tan(fov * .pi / 360)) / Float(max(v.bounds.width, 1))   // metres per point at the bike
+            v.defaultCameraController.translateInCameraSpaceBy(x: -Float(d.x) * perPoint, y: Float(d.y) * perPoint, z: 0)
+        }
+
+        // The touch-to-explode press rides along with everything; the move pan only with SceneKit's own pinch,
+        // so a two-finger drag on the bike moves the bike and not the page.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            g is UILongPressGestureRecognizer || other.view === g.view
+        }
 
         private func explode(_ out: Bool) {
             exploded = out
@@ -211,7 +230,11 @@ struct Bike3D: UIViewRepresentable {
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             for (i, p) in parts.enumerated() { p.position = out ? self.out[i] : rest[i] }
             camera.camera?.fieldOfView = out ? 46 : 28.8          // zoom out so the flying parts stay in frame
-            if !out { view?.defaultCameraController.stopInertia(); view?.pointOfView?.transform = home }
+            if !out {
+                view?.defaultCameraController.stopInertia()
+                view?.defaultCameraController.target = Self.centre     // undo a two-finger move too
+                view?.pointOfView?.transform = home
+            }
             SCNTransaction.commit()
         }
 
