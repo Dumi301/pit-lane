@@ -10,6 +10,8 @@ struct Bike3D: UIViewRepresentable {
     let steps: Double
     /// A session is running: only then does the part being built glow and pulse (and keep the GPU awake).
     var building = false
+    /// Off in the Pit hero so the page scrolls; the full-screen focus view turns it on.
+    var interactive = true
 
     static let stepCount = 40
 
@@ -27,7 +29,8 @@ struct Bike3D: UIViewRepresentable {
         v.backgroundColor = UIColor(Theme.carbon)
         v.antialiasingMode = .multisampling4X
         v.preferredFramesPerSecond = 30                   // a showroom, not a game: half the battery
-        v.allowsCameraControl = true
+        v.isUserInteractionEnabled = interactive
+        v.allowsCameraControl = interactive
         v.defaultCameraController.interactionMode = .orbitTurntable
         v.defaultCameraController.target = Coordinator.centre
         let touch = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.touch(_:)))
@@ -194,7 +197,8 @@ struct Bike3D: UIViewRepresentable {
             }
         }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        // Only alongside SceneKit's own orbit/pinch on this view, so a system swipe (dismiss) can't ride along.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other.view === g.view }
 
         private func explode(_ out: Bool) {
             exploded = out

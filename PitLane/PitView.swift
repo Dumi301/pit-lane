@@ -9,6 +9,8 @@ struct PitView: View {
     @State private var confirmGiveUp = false
     @State private var note = ""
     @State private var logging = false
+    @State private var focus = false
+    @Namespace private var bikeNS
     @ScaledMetric(relativeTo: .largeTitle) private var bigDigits: CGFloat = 84
 
     var body: some View {
@@ -19,10 +21,10 @@ struct PitView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     let a = store.state.active
                     // Live progress on the current part = banked minutes + this session so far.
-                    let live = a.map { min(Double($0.minutes), Double($0.minutes) - store.remaining($0, now: ctx.date) / 60) } ?? 0
-                    let partMinutes = Double(g.buildMinutes % Garage.minutesPerPart) + live
+                    let session = live(ctx.date)
+                    let partMinutes = Double(g.buildMinutes % Garage.minutesPerPart) + session
                     VStack(alignment: .leading, spacing: 18) {
-                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)), minutes: Double(g.buildMinutes) + live)
+                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)), minutes: Double(g.buildMinutes) + session)
                         stageStrip(g, partMinutes: partMinutes).padding(.horizontal)
                         Group {
                             if let a {
@@ -55,6 +57,47 @@ struct PitView: View {
         } message: { Text(store.warning ?? "") }
         .sheet(isPresented: Binding(get: { store.lastEndedID != nil }, set: { if !$0 { store.lastEndedID = nil; note = "" } })) { noteSheet }
         .sheet(isPresented: $logging) { LogTimeSheet() }
+        .fullScreenCover(isPresented: $focus) { bikeFocus }
+    }
+
+    /// Minutes of the running session so far (0 when none runs).
+    private func live(_ now: Date) -> Double {
+        store.state.active.map { min(Double($0.minutes), Double($0.minutes) - store.remaining($0, now: now) / 60) } ?? 0
+    }
+
+    /// 40 build steps over the bike's minutes, fraction included.
+    private func steps(_ minutes: Double) -> Double {
+        // ponytail: 40 steps drawn over the 6-part game; the step rules come after the look is approved
+        min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
+    }
+
+    private var building3D: Bool { store.state.active != nil && store.state.pass == nil }
+
+    /// The bike full screen: room to take it apart without the edges cutting it off. Zooms out of the hero.
+    private var bikeFocus: some View {
+        let g = store.state.garage
+        return TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            Bike3D(bike: g.bike.id, steps: steps(Double(g.buildMinutes) + live(ctx.date)), building: building3D)
+                .ignoresSafeArea()
+                .accessibilityElement()
+                .accessibilityLabel("\(g.bike.make) \(g.bike.model). Drag to take it apart and turn it, pinch to zoom.")
+        }
+        .overlay(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(g.bike.make).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text(g.bike.model).font(Theme.display(.title))
+                Text("Drag to take it apart · pinch to zoom").font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
+            }
+            .padding().allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button("Close", systemImage: "xmark") { focus = false }
+                .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
+                .padding(.horizontal)
+        }
+        .background(Theme.carbon.ignoresSafeArea())
+        .navigationTransition(.zoom(sourceID: "bike", in: bikeNS))
     }
 
     // MARK: hero
@@ -72,13 +115,17 @@ struct PitView: View {
             .padding(.horizontal).padding(.top, 60)
             Group {
                 if Bike3D.available(g.bike.id) {
-                    // ponytail: 40 steps drawn over the 6-part game; the step rules come after the look is approved
-                    let steps = min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
-                    Bike3D(bike: g.bike.id, steps: steps, building: store.state.active != nil && store.state.pass == nil)
-                        .aspectRatio(16 / 10, contentMode: .fit)
-                        .sensoryFeedback(.impact(weight: .heavy), trigger: Int(steps))
-                        .accessibilityElement()
-                        .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(steps)) of \(Bike3D.stepCount) parts built. Touch to explode and turn it.")
+                    let built = steps(minutes)
+                    Button { focus = true } label: {
+                        Bike3D(bike: g.bike.id, steps: built, building: building3D, interactive: false)
+                            .aspectRatio(16 / 10, contentMode: .fit)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .matchedTransitionSource(id: "bike", in: bikeNS)
+                    .sensoryFeedback(.impact(weight: .heavy), trigger: Int(built))
+                    .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(built)) of \(Bike3D.stepCount) parts built")
+                    .accessibilityHint("Opens it full screen to take apart and turn")
                 } else {
                     BikeRender(bike: g.bike, stage: g.partsDone, building: building)
                 }
@@ -86,7 +133,7 @@ struct PitView: View {
                 .overlay(alignment: .bottom) {
                     // Keeps the name legible over the floor, clear of the wheels.
                     LinearGradient(colors: [.clear, Theme.carbon.opacity(0.6), Theme.carbon], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
-                        .allowsHitTesting(false)       // touches go through to the 3D bike
+                        .allowsHitTesting(false)       // taps go through to the bike
                 }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -111,7 +158,8 @@ struct PitView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(current.map { "Stage \($0.rawValue + 1) of 6 · \($0.name)" } ?? "Finished").font(.headline)
                 Spacer()
-                Text("\(min(Int(partMinutes), Garage.minutesPerPart))/\(Garage.minutesPerPart) min")   // a session past the part's end banks the rest on finish.font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
+                // A session past the part's end banks the rest on finish.
+                Text("\(min(Int(partMinutes), Garage.minutesPerPart))/\(Garage.minutesPerPart) min").font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
