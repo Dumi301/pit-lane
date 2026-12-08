@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.18",
-          "buildVersion": "18",
-          "date": "2026-12-07T22:17:52Z",
-          "localizedDescription": "Live 3D bike prototype (R6): ghost at rest, touch to explode + orbit, block-by-block fill with glow",
-          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.18/PitLane.ipa",
-          "size": 16387601,
+          "version": "0.1.27",
+          "buildVersion": "27",
+          "date": "2026-12-08T08:21:46Z",
+          "localizedDescription": "Merge branch 'focus-3d'",
+          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.27/PitLane.ipa",
+          "size": 16400073,
           "minOSVersion": "26.0"
         }
       ]
