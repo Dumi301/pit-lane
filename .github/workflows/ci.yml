@@ -55,7 +55,7 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
           xcrun simctl install "$UDID" "$(ls -d build/dd/Build/Products/Debug-iphonesimulator/*.app)"
           mkdir -p shots
-          shot() { n=$1; shift; xcrun simctl terminate "$UDID" com.dumi.pitlane.PitLane || true; xcrun simctl launch "$UDID" com.dumi.pitlane.PitLane "$@"; sleep 7; xcrun simctl io "$UDID" screenshot "shots/$n.png"; }
+          shot() { n=$1; shift; xcrun simctl terminate "$UDID" com.dumi.pitlane.PitLane || true; xcrun simctl launch "$UDID" com.dumi.pitlane.PitLane "$@"; sleep "${W:-7}"; xcrun simctl io "$UDID" screenshot "shots/$n.png"; }
           shot 1-pit -demo -tab 0
           shot 2-running -demoRunning -tab 0
           shot 3-pitstop -demoPass -tab 0
@@ -64,8 +64,8 @@ jobs:
           shot 6-log -demo -tab 3
           shot 7-settings -demo -tab 4
           shot 8-shield -demoShield -tab 0
-          shot 9-3d -demo3D -tab 0
-          shot 10-3d-running -demo3D -demoRunning -tab 0
+          W=14 shot 9-3d -demo3D -tab 0          # the 3D model loads in the background
+          W=14 shot 10-3d-running -demo3D -demoRunning -tab 0
           # SceneKit reports shader-modifier compile errors only in the app's log
           xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process CONTAINS "Pit Lane"' > shots/10-3d-running.log 2>&1 || true
       - uses: actions/upload-artifact@v4

@@ -74,7 +74,7 @@ struct PitView: View {
                 if Bike3D.available(g.bike.id) {
                     // ponytail: 40 steps drawn over the 6-part game; the step rules come after the look is approved
                     let steps = min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
-                    Bike3D(bike: g.bike.id, steps: steps)
+                    Bike3D(bike: g.bike.id, steps: steps, building: store.state.active != nil && store.state.pass == nil)
                         .aspectRatio(16 / 10, contentMode: .fit)
                         .sensoryFeedback(.impact(weight: .heavy), trigger: Int(steps))
                         .accessibilityElement()
