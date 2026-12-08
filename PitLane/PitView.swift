@@ -9,6 +9,11 @@ struct PitView: View {
     @State private var confirmGiveUp = false
     @State private var note = ""
     @State private var logging = false
+    @State private var exploded = false
+    @State private var heroWidth: CGFloat = 390
+    @State private var heroPull: CGFloat = 0          // extra height the user left the bike box at, via the tab
+    @GestureState private var tabDrag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var bigDigits: CGFloat = 84
 
     var body: some View {
@@ -19,10 +24,10 @@ struct PitView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     let a = store.state.active
                     // Live progress on the current part = banked minutes + this session so far.
-                    let live = a.map { min(Double($0.minutes), Double($0.minutes) - store.remaining($0, now: ctx.date) / 60) } ?? 0
-                    let partMinutes = Double(g.buildMinutes % Garage.minutesPerPart) + live
+                    let session = live(ctx.date)
+                    let partMinutes = Double(g.buildMinutes % Garage.minutesPerPart) + session
                     VStack(alignment: .leading, spacing: 18) {
-                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)), minutes: Double(g.buildMinutes) + live)
+                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)), minutes: Double(g.buildMinutes) + session)
                         stageStrip(g, partMinutes: partMinutes).padding(.horizontal)
                         Group {
                             if let a {
@@ -57,7 +62,54 @@ struct PitView: View {
         .sheet(isPresented: $logging) { LogTimeSheet() }
     }
 
+    /// Minutes of the running session so far (0 when none runs).
+    private func live(_ now: Date) -> Double {
+        store.state.active.map { min(Double($0.minutes), Double($0.minutes) - store.remaining($0, now: now) / 60) } ?? 0
+    }
+
+    /// 40 build steps over the bike's minutes, fraction included.
+    private func steps(_ minutes: Double) -> Double {
+        // ponytail: 40 steps drawn over the 6-part game; the step rules come after the look is approved
+        min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
+    }
+
+    private var building3D: Bool { store.state.active != nil && store.state.pass == nil }
+
     // MARK: hero
+
+    /// Tallest the bike box gets: 4:5, room for the whole exploded bike.
+    private var heroMaxExtra: CGFloat { heroWidth * (5 / 4 - 10 / 16) }
+    private var heroExtra: CGFloat {
+        let pulled = min(max(heroPull + tabDrag, 0), heroMaxExtra)
+        return exploded ? max(pulled, heroMaxExtra) : pulled
+    }
+    private var heroSpring: Animation { reduceMotion ? .smooth(duration: 0.3) : .spring(duration: 0.55, bounce: 0.18) }
+
+    /// Pull-down tab under the bike: drag to set the box height, let go and it springs to short or tall; tap flips.
+    private var heroTab: some View {
+        let tall = heroPull > heroMaxExtra / 2
+        return Capsule()
+            .fill(.secondary)
+            .frame(width: 40, height: 5)
+            .frame(maxWidth: .infinity, minHeight: 28)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($tabDrag) { v, s, _ in s = v.translation.height }
+                    .onEnded { v in
+                        let end = abs(v.translation.height) < 4 ? (tall ? 0 : heroMaxExtra)        // a tap flips it
+                            : heroPull + v.predictedEndTranslation.height > heroMaxExtra / 2 ? heroMaxExtra : 0
+                        heroPull += v.translation.height           // hand over from the live drag without a jump
+                        withAnimation(heroSpring) { heroPull = end }
+                    }
+            )
+            .sensoryFeedback(.impact(weight: .light), trigger: tall)
+            .accessibilityElement()
+            .accessibilityLabel("Bike view size")
+            .accessibilityValue(tall ? "Tall" : "Short")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { withAnimation(heroSpring) { heroPull = tall ? 0 : heroMaxExtra } }
+    }
 
     /// Streak + bike number sit in their own row under the status bar; the bike starts below it,
     /// so nothing is drawn under the clock or the Dynamic Island. Renders fade into carbon, so no seam.
@@ -72,13 +124,17 @@ struct PitView: View {
             .padding(.horizontal).padding(.top, 60)
             Group {
                 if Bike3D.available(g.bike.id) {
-                    // ponytail: 40 steps drawn over the 6-part game; the step rules come after the look is approved
-                    let steps = min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
-                    Bike3D(bike: g.bike.id, steps: steps)
-                        .aspectRatio(16 / 10, contentMode: .fit)
-                        .sensoryFeedback(.impact(weight: .heavy), trigger: Int(steps))
+                    let built = steps(minutes)
+                    // Exploded, the box grows to its tallest in place so no part flies out of frame;
+                    // the tab under it sets how tall it sits the rest of the time.
+                    Bike3D(bike: g.bike.id, steps: built, building: building3D) { out in
+                        withAnimation(heroSpring) { exploded = out }
+                    }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: heroWidth * 10 / 16 + heroExtra)
+                        .sensoryFeedback(.impact(weight: .heavy), trigger: Int(built))
                         .accessibilityElement()
-                        .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(steps)) of \(Bike3D.stepCount) parts built. Touch to explode and turn it.")
+                        .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(built)) of \(Bike3D.stepCount) parts built. Touch to explode and turn it.")
                 } else {
                     BikeRender(bike: g.bike, stage: g.partsDone, building: building)
                 }
@@ -96,7 +152,9 @@ struct PitView: View {
                     .padding(.horizontal).padding(.bottom, 4)
                     .allowsHitTesting(false)
                 }
+            if Bike3D.available(g.bike.id) { heroTab }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { heroWidth = $0 }
     }
 
     /// Six segments, one per part: done = red, current = filling, ahead = rail.
@@ -111,7 +169,8 @@ struct PitView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(current.map { "Stage \($0.rawValue + 1) of 6 · \($0.name)" } ?? "Finished").font(.headline)
                 Spacer()
-                Text("\(Int(partMinutes))/\(Garage.minutesPerPart) min").font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
+                // A session past the part's end banks the rest on finish.
+                Text("\(min(Int(partMinutes), Garage.minutesPerPart))/\(Garage.minutesPerPart) min").font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)

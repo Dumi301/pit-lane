@@ -8,6 +8,10 @@ struct Bike3D: UIViewRepresentable {
     let bike: String
     /// Built steps, fraction included: 12.4 = steps 1...12 done, step 13 at 40 %.
     let steps: Double
+    /// A session is running: only then does the part being built glow and pulse (and keep the GPU awake).
+    var building = false
+    /// Told when the bike flies apart or snaps back, so the page can give it room.
+    var onExplode: (Bool) -> Void = { _ in }
 
     static let stepCount = 40
 
@@ -25,27 +29,48 @@ struct Bike3D: UIViewRepresentable {
         v.backgroundColor = UIColor(Theme.carbon)
         v.antialiasingMode = .multisampling4X
         v.preferredFramesPerSecond = 30                   // a showroom, not a game: half the battery
-        v.scene = c.load(bike)
-        v.pointOfView = c.camera
         v.allowsCameraControl = true
         v.defaultCameraController.interactionMode = .orbitTurntable
         v.defaultCameraController.target = Coordinator.centre
+        // One finger turns it (SceneKit's own pan, capped at one finger); two fingers move it (ours, below).
+        v.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer }.forEach { $0.maximumNumberOfTouches = 1 }
+        let move = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.move(_:)))
+        move.minimumNumberOfTouches = 2
+        move.delegate = c
+        v.addGestureRecognizer(move)
         let touch = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.touch(_:)))
         touch.minimumPressDuration = 0
         touch.cancelsTouchesInView = false
         touch.delegate = c
         v.addGestureRecognizer(touch)
         c.view = v
-        c.apply(steps)
+        c.onExplode = onExplode
+        c.apply(steps, building: building)
+        // The 17 MB model parses off the main thread, so the screen never freezes on launch.
+        let url = Bike3D.url(bike, "usdz")
+        Task {
+            let box = await Task.detached(priority: .userInitiated) { SceneBox(url.flatMap { try? SCNScene(url: $0) }) }.value
+            c.attach(box.scene ?? SCNScene(), to: v)
+        }
         return v
     }
 
-    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.apply(steps) }
+    func updateUIView(_ v: SCNView, context: Context) {
+        context.coordinator.onExplode = onExplode
+        context.coordinator.apply(steps, building: building)
+    }
+
+    /// Carries a freshly parsed scene from the loader thread to the main actor; nothing else touches it meanwhile.
+    final class SceneBox: @unchecked Sendable {
+        let scene: SCNScene?
+        init(_ scene: SCNScene?) { self.scene = scene }
+    }
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         static let centre = SCNVector3(0, 0.55, 0)
         weak var view: SCNView?
+        var onExplode: (Bool) -> Void = { _ in }
         let camera = SCNNode()
         private var home = SCNMatrix4Identity
         private var parts: [SCNNode] = []                 // index 0 = step 1
@@ -54,6 +79,7 @@ struct Bike3D: UIViewRepresentable {
         private var dissolve: [ObjectIdentifier: [SCNMaterial]] = [:]
         private var ghostCopy: SCNNode?
         private var shown = -1                            // built count the materials were last set for
+        private var latest: (steps: Double, building: Bool) = (0, false)
         private var exploded = false
         private var idle: Task<Void, Never>?
 
@@ -71,8 +97,7 @@ struct Bike3D: UIViewRepresentable {
             return m
         }()
 
-        func load(_ bike: String) -> SCNScene {
-            let scene = (Bike3D.url(bike, "usdz").flatMap { try? SCNScene(url: $0) }) ?? SCNScene()
+        func attach(_ scene: SCNScene, to v: SCNView) {
             scene.background.contents = UIColor(Theme.carbon)
             scene.lightingEnvironment.contents = Bike3D.url("garage_env", "jpg").flatMap { UIImage(contentsOfFile: $0.path) }
             scene.lightingEnvironment.intensity = 1.2
@@ -101,7 +126,9 @@ struct Bike3D: UIViewRepresentable {
                     dissolve[ObjectIdentifier(g)] = g.materials.map(Self.dissolving)
                 }
             }
-            return scene
+            v.scene = scene
+            v.pointOfView = camera
+            apply(latest.steps, building: latest.building)
         }
 
         /// Fragments appear in ~1.7 cm blocks (model space, so they hold still while you orbit), in random
@@ -111,19 +138,22 @@ struct Bike3D: UIViewRepresentable {
             d.shaderModifiers = [.fragment: """
                 #pragma arguments
                 float fill;
+                float glow;
                 #pragma body
                 float3 p = (scn_node.inverseModelViewTransform * float4(_surface.position, 1.0)).xyz;
                 float n = fract(sin(dot(floor(p * 60.0), float3(12.9898, 78.233, 37.719))) * 43758.5453);
                 if (n > fill) { discard_fragment(); }
                 float pulse = 0.6 + 0.4 * sin(scn_frame.time * 3.0);
                 float fresh = 1.0 - smoothstep(0.0, 0.1, fill - n);
-                _output.color.rgb += float3(1.0, 0.25, 0.15) * (fresh * 1.2 + 0.15) * pulse;
+                _output.color.rgb += float3(1.0, 0.25, 0.15) * (fresh * 1.2 + 0.15) * pulse * glow;
                 """]
-            d.setValue(NSNumber(value: 0), forKey: "fill")
+            d.setValue(NSNumber(value: Float(0)), forKey: "fill")   // always Float: SceneKit drops a uniform whose type changes
+            d.setValue(NSNumber(value: Float(0)), forKey: "glow")
             return d
         }
 
-        func apply(_ steps: Double) {
+        func apply(_ steps: Double, building: Bool) {
+            latest = (steps, building)
             guard !parts.isEmpty else { return }
             let built = min(parts.count, max(0, Int(steps)))
             let frac = built < parts.count ? steps - Double(built) : 0
@@ -150,10 +180,13 @@ struct Bike3D: UIViewRepresentable {
             }
             if built < parts.count {
                 parts[built].enumerateHierarchy { n, _ in
-                    n.geometry?.materials.forEach { $0.setValue(NSNumber(value: frac), forKey: "fill") }
+                    n.geometry?.materials.forEach {
+                        $0.setValue(NSNumber(value: Float(frac)), forKey: "fill")
+                        $0.setValue(NSNumber(value: Float(building ? 1 : 0)), forKey: "glow")
+                    }
                 }
             }
-            view?.rendersContinuously = frac > 0              // the glow pulses only while a step builds
+            view?.rendersContinuously = building && frac > 0  // the glow pulses only while a session builds
         }
 
         // MARK: touch -> explode, idle -> snap back
@@ -174,15 +207,34 @@ struct Bike3D: UIViewRepresentable {
             }
         }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        /// Two-finger drag slides the bike across the screen (the camera moves the other way), pinch still zooms.
+        @objc func move(_ g: UIPanGestureRecognizer) {
+            guard let v = view, g.state == .changed, let fov = camera.camera?.fieldOfView else { return }
+            let d = g.translation(in: v); g.setTranslation(.zero, in: v)
+            let dist = simd_distance(SIMD3<Float>(camera.worldPosition), SIMD3<Float>(v.defaultCameraController.target))
+            let perPoint = 2 * dist * Float(tan(fov * .pi / 360)) / Float(max(v.bounds.width, 1))   // metres per point at the bike
+            v.defaultCameraController.translateInCameraSpaceBy(x: -Float(d.x) * perPoint, y: Float(d.y) * perPoint, z: 0)
+        }
+
+        // The touch-to-explode press rides along with everything; the move pan only with SceneKit's own pinch,
+        // so a two-finger drag on the bike moves the bike and not the page.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            g is UILongPressGestureRecognizer || other.view === g.view
+        }
 
         private func explode(_ out: Bool) {
             exploded = out
+            onExplode(out)
             SCNTransaction.begin()
             SCNTransaction.animationDuration = out ? 0.6 : 0.9
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             for (i, p) in parts.enumerated() { p.position = out ? self.out[i] : rest[i] }
-            if !out { view?.pointOfView?.transform = home }
+            camera.camera?.fieldOfView = out ? 46 : 28.8          // zoom out so the flying parts stay in frame
+            if !out {
+                view?.defaultCameraController.stopInertia()
+                view?.defaultCameraController.target = Self.centre     // undo a two-finger move too
+                view?.pointOfView?.transform = home
+            }
             SCNTransaction.commit()
         }
 
