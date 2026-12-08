@@ -98,6 +98,8 @@ final class Store {
         if demo {
             state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"), shield: args.contains("-demoShield"),
                           bike3D: args.contains("-demo3D"))
+            // `-demoBike N` (read by UserDefaults from the launch args): screenshot bike N of the six.
+            if args.contains("-demoBike") { state.garage.bikesBuilt = UserDefaults.standard.integer(forKey: "demoBike") }
         } else if let saved = try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL)) {
             state = saved
             // A save from before the pledge shipped: this rider already committed, skip the first-launch screen.

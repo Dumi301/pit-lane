@@ -66,6 +66,7 @@ jobs:
           shot 8-shield -demoShield -tab 0
           W=14 shot 9-3d -demo3D -tab 0          # the 3D model loads in the background
           W=14 shot 10-3d-running -demo3D -demoRunning -tab 0
+          for n in 1 2 3 4 5; do W=14 shot "11-3d-bike$n" -demo3D -demoBike $n -tab 0; done   # the other five bikes
           # SceneKit reports shader-modifier compile errors only in the app's log
           xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process CONTAINS "Pit Lane"' > shots/10-3d-running.log 2>&1 || true
       - uses: actions/upload-artifact@v4
