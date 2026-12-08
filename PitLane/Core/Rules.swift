@@ -154,13 +154,15 @@ func pitStopsLeft(perDay: Int, startsToday: [Date], now: Date, calendar: Calenda
     max(0, perDay - startsToday.filter { calendar.isDate($0, inSameDayAs: now) }.count)
 }
 
-func paceMessage(category: String, pace p: Pace) -> String? {
+/// `inRow`: shown under the goal's own name and hours (Goals tab), so it leaves those out.
+func paceMessage(category: String, pace p: Pace, inRow: Bool = false) -> String? {
     let done = hours(p.doneMinutes), goal = hours(p.goalMinutes), left = hours(max(0, p.goalMinutes - p.doneMinutes))
+    let head = inRow ? "" : "\(category): \(done)/\(goal)\(p.tone == .nudge ? " this week" : ""). "
     switch p.tone {
     case .onPace: return nil
-    case .nudge: return "\(category): \(done)/\(goal) this week. A bit behind — one session tonight fixes it."
-    case .firm: return "\(category): \(done)/\(goal). You're falling behind. \(left) left. Get in the pit lane."
-    case .harsh: return "\(category): \(done)/\(goal). Screentime is a sin. \(left) owed. Stop scrolling and start a session."
+    case .nudge: return head + "A bit behind — one session tonight fixes it."
+    case .firm: return head + "You're falling behind. \(left) left. Get in the pit lane."
+    case .harsh: return head + "Screentime is a sin. \(left) owed. Stop scrolling and start a session."
     }
 }
 

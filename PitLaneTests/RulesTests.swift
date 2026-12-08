@@ -436,3 +436,9 @@ struct ScheduleStoreTests {
         #expect(store.state.schedules?.isEmpty == true)
     }
 }
+
+@Test func paceMessageDropsTheHeadInARow() {
+    let firm = Pace(doneMinutes: 0, expectedMinutes: 200, goalMinutes: 600)
+    #expect(paceMessage(category: "School", pace: firm) == "School: 0h/10h. You're falling behind. 10h left. Get in the pit lane.")
+    #expect(paceMessage(category: "School", pace: firm, inRow: true) == "You're falling behind. 10h left. Get in the pit lane.")
+}

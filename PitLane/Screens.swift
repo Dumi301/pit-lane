@@ -107,7 +107,7 @@ struct GoalsView: View {
                                 Text("\(hours(done)) / \(hours(c.weeklyGoalMinutes))").font(Theme.readout(.title3))
                             }
                             Bar(value: Double(done) / Double(max(1, c.weeklyGoalMinutes)), color: Theme.toneColor(p.tone), height: 6)
-                            if let msg = paceMessage(category: c.name, pace: p) {
+                            if let msg = paceMessage(category: c.name, pace: p, inRow: true) {
                                 Text(msg).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
@@ -346,8 +346,11 @@ struct CreditsView: View {
                 ForEach(models, id: \.0) { m in
                     LabeledContent(m.0) { Text("\(m.1) · \(m.2)").foregroundStyle(.secondary) }
                 }
-            } header: { Text("3D models, Sketchfab") } footer: { Text("Rendered in Blender. Renders are adaptations of the originals.") }
-            Section("Workshop") { LabeledContent("Auto Shop 01", value: "Poly Haven · CC0") }
+            } header: { Text("3D models, Sketchfab") } footer: { Text("Rendered and simplified in Blender. The renders and the live 3D bikes are adaptations of the originals.") }
+            Section("Workshop") {
+                LabeledContent("Auto Shop 01", value: "Poly Haven · CC0")
+                LabeledContent("Garage (3D lighting)", value: "Poly Haven · CC0")
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.carbon.ignoresSafeArea())
