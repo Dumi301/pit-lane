@@ -10,8 +10,8 @@ struct Bike3D: UIViewRepresentable {
     let steps: Double
     /// A session is running: only then does the part being built glow and pulse (and keep the GPU awake).
     var building = false
-    /// Off in the Pit hero so the page scrolls; the full-screen focus view turns it on.
-    var interactive = true
+    /// Told when the bike flies apart or snaps back, so the page can give it room.
+    var onExplode: (Bool) -> Void = { _ in }
 
     static let stepCount = 40
 
@@ -29,8 +29,7 @@ struct Bike3D: UIViewRepresentable {
         v.backgroundColor = UIColor(Theme.carbon)
         v.antialiasingMode = .multisampling4X
         v.preferredFramesPerSecond = 30                   // a showroom, not a game: half the battery
-        v.isUserInteractionEnabled = interactive
-        v.allowsCameraControl = interactive
+        v.allowsCameraControl = true
         v.defaultCameraController.interactionMode = .orbitTurntable
         v.defaultCameraController.target = Coordinator.centre
         let touch = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.touch(_:)))
@@ -39,6 +38,7 @@ struct Bike3D: UIViewRepresentable {
         touch.delegate = c
         v.addGestureRecognizer(touch)
         c.view = v
+        c.onExplode = onExplode
         c.apply(steps, building: building)
         // The 17 MB model parses off the main thread, so the screen never freezes on launch.
         let url = Bike3D.url(bike, "usdz")
@@ -49,7 +49,10 @@ struct Bike3D: UIViewRepresentable {
         return v
     }
 
-    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.apply(steps, building: building) }
+    func updateUIView(_ v: SCNView, context: Context) {
+        context.coordinator.onExplode = onExplode
+        context.coordinator.apply(steps, building: building)
+    }
 
     /// Carries a freshly parsed scene from the loader thread to the main actor; nothing else touches it meanwhile.
     final class SceneBox: @unchecked Sendable {
@@ -61,6 +64,7 @@ struct Bike3D: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         static let centre = SCNVector3(0, 0.55, 0)
         weak var view: SCNView?
+        var onExplode: (Bool) -> Void = { _ in }
         let camera = SCNNode()
         private var home = SCNMatrix4Identity
         private var parts: [SCNNode] = []                 // index 0 = step 1
@@ -197,11 +201,11 @@ struct Bike3D: UIViewRepresentable {
             }
         }
 
-        // Only alongside SceneKit's own orbit/pinch on this view, so a system swipe (dismiss) can't ride along.
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other.view === g.view }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
         private func explode(_ out: Bool) {
             exploded = out
+            onExplode(out)
             SCNTransaction.begin()
             SCNTransaction.animationDuration = out ? 0.6 : 0.9
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)

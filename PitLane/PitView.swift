@@ -9,8 +9,8 @@ struct PitView: View {
     @State private var confirmGiveUp = false
     @State private var note = ""
     @State private var logging = false
-    @State private var focus = false
-    @Namespace private var bikeNS
+    @State private var exploded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var bigDigits: CGFloat = 84
 
     var body: some View {
@@ -57,7 +57,6 @@ struct PitView: View {
         } message: { Text(store.warning ?? "") }
         .sheet(isPresented: Binding(get: { store.lastEndedID != nil }, set: { if !$0 { store.lastEndedID = nil; note = "" } })) { noteSheet }
         .sheet(isPresented: $logging) { LogTimeSheet() }
-        .fullScreenCover(isPresented: $focus) { bikeFocus }
     }
 
     /// Minutes of the running session so far (0 when none runs).
@@ -72,33 +71,6 @@ struct PitView: View {
     }
 
     private var building3D: Bool { store.state.active != nil && store.state.pass == nil }
-
-    /// The bike full screen: room to take it apart without the edges cutting it off. Zooms out of the hero.
-    private var bikeFocus: some View {
-        let g = store.state.garage
-        return TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            Bike3D(bike: g.bike.id, steps: steps(Double(g.buildMinutes) + live(ctx.date)), building: building3D)
-                .ignoresSafeArea()
-                .accessibilityElement()
-                .accessibilityLabel("\(g.bike.make) \(g.bike.model). Drag to take it apart and turn it, pinch to zoom.")
-        }
-        .overlay(alignment: .bottomLeading) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(g.bike.make).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                Text(g.bike.model).font(Theme.display(.title))
-                Text("Drag to take it apart · pinch to zoom").font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
-            }
-            .padding().allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        .overlay(alignment: .topTrailing) {
-            Button("Close", systemImage: "xmark") { focus = false }
-                .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large)
-                .padding(.horizontal)
-        }
-        .background(Theme.carbon.ignoresSafeArea())
-        .navigationTransition(.zoom(sourceID: "bike", in: bikeNS))
-    }
 
     // MARK: hero
 
@@ -116,16 +88,14 @@ struct PitView: View {
             Group {
                 if Bike3D.available(g.bike.id) {
                     let built = steps(minutes)
-                    Button { focus = true } label: {
-                        Bike3D(bike: g.bike.id, steps: built, building: building3D, interactive: false)
-                            .aspectRatio(16 / 10, contentMode: .fit)
-                            .contentShape(Rectangle())
+                    // Exploded, the bike's box grows taller in place so no part flies out of frame.
+                    Bike3D(bike: g.bike.id, steps: built, building: building3D) { out in
+                        withAnimation(reduceMotion ? .smooth(duration: 0.3) : .spring(duration: 0.55, bounce: 0.18)) { exploded = out }
                     }
-                    .buttonStyle(.plain)
-                    .matchedTransitionSource(id: "bike", in: bikeNS)
-                    .sensoryFeedback(.impact(weight: .heavy), trigger: Int(built))
-                    .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(built)) of \(Bike3D.stepCount) parts built")
-                    .accessibilityHint("Opens it full screen to take apart and turn")
+                        .aspectRatio(exploded ? 4 / 5 : 16 / 10, contentMode: .fit)
+                        .sensoryFeedback(.impact(weight: .heavy), trigger: Int(built))
+                        .accessibilityElement()
+                        .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(built)) of \(Bike3D.stepCount) parts built. Touch to explode and turn it.")
                 } else {
                     BikeRender(bike: g.bike, stage: g.partsDone, building: building)
                 }
@@ -133,7 +103,7 @@ struct PitView: View {
                 .overlay(alignment: .bottom) {
                     // Keeps the name legible over the floor, clear of the wheels.
                     LinearGradient(colors: [.clear, Theme.carbon.opacity(0.6), Theme.carbon], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
-                        .allowsHitTesting(false)       // taps go through to the bike
+                        .allowsHitTesting(false)       // touches go through to the 3D bike
                 }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 2) {
