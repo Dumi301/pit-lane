@@ -45,7 +45,7 @@ struct GarageTests {
     }
 
     @Test func wreckScrapsBuildButKeepsFinishedBikes() {
-        var g = Garage(); g.finish(minutes: 200)
+        var g = Garage(); g.finish(minutes: Garage.minutesPerBike + 50)
         g.crash(cost: .wreckBuild)
         #expect(g.buildMinutes == 0 && g.bikesBuilt == 1 && g.bestStreak == 1)
     }
