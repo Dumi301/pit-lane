@@ -23,12 +23,12 @@ struct PitView: View {
             VStack(alignment: .leading, spacing: 28) {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     let a = store.state.active
-                    // Live progress on the current part = banked minutes + this session so far.
-                    let session = live(ctx.date)
-                    let partMinutes = Double(g.buildMinutes % Garage.minutesPerPart) + session
+                    // Live progress = banked minutes + this session so far (banked when the session finishes).
+                    let now = BuildPoint(minutes: Double(g.buildMinutes) + live(ctx.date))
                     VStack(alignment: .leading, spacing: 18) {
-                        hero(g, building: a == nil ? 0 : min(1, partMinutes / Double(Garage.minutesPerPart)), minutes: Double(g.buildMinutes) + session)
-                        stageStrip(g, partMinutes: partMinutes).padding(.horizontal)
+                        hero(g, building: a == nil ? 0 : now.chapterFraction, chapter: now.chapter.rawValue,
+                             minutes: Double(g.buildMinutes) + live(ctx.date))
+                        stageStrip(now).padding(.horizontal)
                         Group {
                             if let a {
                                 if let p = store.state.pass { onBreak(p, a, now: ctx.date) } else { running(a, now: ctx.date) }
@@ -69,8 +69,7 @@ struct PitView: View {
 
     /// 40 build steps over the bike's minutes, fraction included.
     private func steps(_ minutes: Double) -> Double {
-        // ponytail: 40 steps drawn over the 6-part game; the step rules come after the look is approved
-        min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
+            min(1, minutes / Double(Garage.minutesPerBike)) * Double(Bike3D.stepCount)
     }
 
     private var building3D: Bool { store.state.active != nil && store.state.pass == nil }
@@ -113,7 +112,7 @@ struct PitView: View {
 
     /// Streak + bike number sit in their own row under the status bar; the bike starts below it,
     /// so nothing is drawn under the clock or the Dynamic Island. Renders fade into carbon, so no seam.
-    private func hero(_ g: Garage, building: Double, minutes: Double) -> some View {
+    private func hero(_ g: Garage, building: Double, chapter: Int, minutes: Double) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
             HStack(spacing: 14) {
                 Label("\(g.streak)", systemImage: "flame.fill").accessibilityLabel("Streak \(g.streak)")
@@ -136,7 +135,7 @@ struct PitView: View {
                         .accessibilityElement()
                         .accessibilityLabel("\(g.bike.make) \(g.bike.model), \(Int(built)) of \(Bike3D.stepCount) parts built. Touch to explode and turn it.")
                 } else {
-                    BikeRender(bike: g.bike, stage: g.partsDone, building: building)
+                    BikeRender(bike: g.bike, stage: chapter, building: building)
                 }
             }
                 .overlay(alignment: .bottom) {
@@ -157,23 +156,29 @@ struct PitView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { heroWidth = $0 }
     }
 
-    /// Six segments, one per part: done = red, current = filling, ahead = rail.
-    private func stageStrip(_ g: Garage, partMinutes: Double) -> some View {
-        let current = g.nextPart
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(BikePart.allCases, id: \.self) { part in
-                    Bar(value: part.rawValue < g.partsDone ? 1 : part == current ? partMinutes / Double(Garage.minutesPerPart) : 0, height: 6)
+    /// 40 ticks in six chapter groups: done = red, current = filling, ahead = rail.
+    private func stageStrip(_ p: BuildPoint) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                ForEach(BikePart.allCases, id: \.self) { ch in
+                    HStack(spacing: 2) {
+                        ForEach(ch.firstPart..<ch.end, id: \.self) { n in
+                            Bar(value: n < p.part ? 1 : n == p.part ? p.partMinutes / Double(Garage.minutesPerPart) : 0, height: 6)
+                        }
+                    }
                 }
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text(current.map { "Stage \($0.rawValue + 1) of 6 · \($0.name)" } ?? "Finished").font(.headline)
+            HStack(alignment: .lastTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Chapter \(p.chapter.rawValue + 1) of \(BikePart.allCases.count)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(p.chapter.name) · part \(p.partInChapter) of \(p.chapter.parts)").font(.headline)
+                }
                 Spacer()
-                // A session past the part's end banks the rest on finish.
-                Text("\(min(Int(partMinutes), Garage.minutesPerPart))/\(Garage.minutesPerPart) min").font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
+                Text("\(Int(p.partMinutes))/\(Garage.minutesPerPart) min").font(Theme.readout(.subheadline, weight: .medium)).foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Chapter \(p.chapter.rawValue + 1) of \(BikePart.allCases.count), \(p.chapter.name), part \(p.partInChapter) of \(p.chapter.parts), \(Int(p.partMinutes)) of \(Garage.minutesPerPart) minutes")
     }
 
     // MARK: idle

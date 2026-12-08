@@ -35,7 +35,7 @@ struct ActiveSession: Codable {
 }
 
 struct Settings: Codable {
-    var failCost = FailCost.loseLastPart
+    var failCost = FailCost.loseChapter
     var paceHour = 19
     var recapHour = 20
     // Accountability partner (optional: old saves have no keys).
@@ -432,7 +432,8 @@ extension AppState {
     static func demo(running: Bool, pass: Bool, shield: Bool = false, bike3D: Bool = false, now: Date = .now) -> AppState {
         var s = AppState()
         let cats = s.categories.map(\.id)
-        s.garage = Garage(buildMinutes: 2 * Garage.minutesPerPart + 18, bikesBuilt: bike3D ? 0 : 2, streak: 6, bestStreak: 11)
+        s.garage = Garage(buildMinutes: 8 * Garage.minutesPerPart + 9,     // Engine, part 3 of 8
+                          bikesBuilt: bike3D ? 0 : 2, streak: 6, bestStreak: 11)
         let h: Double = 3600
         s.sessions = [
             SessionRecord(start: now.addingTimeInterval(-3 * h), minutes: 50, categoryID: cats[0], outcome: .finished, note: "Mate: integrale, 12 exercitii"),

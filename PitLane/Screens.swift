@@ -13,12 +13,12 @@ struct GarageView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     VStack(alignment: .leading, spacing: 10) {
-                        BikeRender(bike: g.bike, stage: g.partsDone)
+                        BikeRender(bike: g.bike, stage: g.chaptersDone)
                             .clipShape(.rect(cornerRadius: 14))
                         HStack(alignment: .firstTextBaseline) {
                             Text("\(g.bike.make) \(g.bike.model)").font(.headline)
                             Spacer()
-                            Text("\(g.partsDone)/6 parts").font(Theme.readout(.subheadline, weight: .semibold)).foregroundStyle(.secondary)
+                            Text("\(g.partsDone)/\(BikePart.partCount) parts").font(Theme.readout(.subheadline, weight: .semibold)).foregroundStyle(.secondary)
                         }
                     }
 
@@ -508,7 +508,7 @@ struct ShieldView: View {
         let streak = i.map { intentionStreak($0, opens: store.state.opens?[key] ?? [], now: .now) } ?? 0
         ZStack {
             Theme.carbon.ignoresSafeArea()
-            BikeRender(bike: g.bike, stage: g.partsDone, building: 0).opacity(0.35).blur(radius: 6)
+            BikeRender(bike: g.bike, stage: g.chaptersDone, building: 0).opacity(0.35).blur(radius: 6)
             VStack(spacing: 18) {
                 Spacer()
                 Text("\(name) again?").font(Theme.display(.largeTitle)).multilineTextAlignment(.center)

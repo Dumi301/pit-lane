@@ -2,10 +2,35 @@ import Foundation
 
 // Pure game rules. No UI, no storage — everything here is unit-tested in PitLaneTests.
 
-/// Build order. Each part is one render stage (art/garage.py renders stage N = parts 1...N real).
+/// Build order: six chapters, 40 parts in all. Same split as art/garage.py STEPS, so part n is the 3D model's
+/// step_(n+1); the still renders show whole chapters (stage N = chapters 1...N built).
 enum BikePart: Int, CaseIterable, Codable {
     case frame, engine, suspension, wheels, exhaust, bodywork
     var name: String { ["Frame", "Engine", "Suspension", "Wheels", "Exhaust", "Bodywork"][rawValue] }
+    var parts: Int { [6, 8, 6, 8, 4, 8][rawValue] }
+    /// Parts before this chapter starts (0-based index of its first part).
+    var firstPart: Int { Self.allCases.prefix(rawValue).reduce(0) { $0 + $1.parts } }
+    var end: Int { firstPart + parts }
+    /// The chapter that part n (0-based) belongs to.
+    static func of(part n: Int) -> BikePart? { allCases.first { n >= 0 && n < $0.end } }
+    static let partCount = allCases.reduce(0) { $0 + $1.parts }
+}
+
+/// Where a build stands at `minutes` into the bike (fractional, so a running session can move it live).
+struct BuildPoint: Equatable {
+    let part: Int                 // 0-based part being built, 0...39
+    let chapter: BikePart
+    let partMinutes: Double       // into that part, 0..<15
+    let chapterFraction: Double   // into that chapter, 0..<1
+
+    init(minutes m: Double) {
+        let m = min(max(0, m), Double(Garage.minutesPerBike) - 0.001)
+        part = Int(m) / Garage.minutesPerPart
+        chapter = BikePart.of(part: part) ?? .bodywork
+        partMinutes = m - Double(part * Garage.minutesPerPart)
+        chapterFraction = (m / Double(Garage.minutesPerPart) - Double(chapter.firstPart)) / Double(chapter.parts)
+    }
+    var partInChapter: Int { part - chapter.firstPart + 1 }     // 1-based, for "part 3 of 8"
 }
 
 /// The lineup, built in this order and then round again. `id` matches the render file prefix.
@@ -24,15 +49,15 @@ struct BikeModel: Equatable {
 }
 
 enum FailCost: String, Codable, CaseIterable {
-    case loseLastPart, wreckBuild
-    var label: String { self == .loseLastPart ? "Lose last part" : "Wreck the whole build" }
+    case loseChapter = "loseLastPart", wreckBuild         // old raw value: saves from the 6-part game still load
+    var label: String { self == .loseChapter ? "Lose the chapter" : "Wreck the whole build" }
 }
 
 enum Outcome: String, Codable { case finished, crashed }
 
 struct Garage: Codable, Equatable {
-    static let minutesPerPart = 30
-    static let minutesPerBike = minutesPerPart * BikePart.allCases.count
+    static let minutesPerPart = 15
+    static let minutesPerBike = minutesPerPart * BikePart.partCount       // 40 parts = 10 h
 
     var buildMinutes = 0      // progress on the bike currently on the stand
     var bikesBuilt = 0
@@ -45,7 +70,9 @@ struct Garage: Codable, Equatable {
     static let maxKits = 2, repairWindow: TimeInterval = 24 * 3600
 
     var partsDone: Int { buildMinutes / Self.minutesPerPart }
-    var nextPart: BikePart? { BikePart(rawValue: partsDone) }
+    var point: BuildPoint { BuildPoint(minutes: Double(buildMinutes)) }
+    /// Whole chapters built, 0...5 (6 only shows on finished bikes in the Garage): the still render to show.
+    var chaptersDone: Int { point.chapter.rawValue }
 
     var bike: BikeModel { BikeModel.at(bikesBuilt) }
     /// 0...1 progress on the part being built now.
@@ -74,7 +101,7 @@ struct Garage: Codable, Equatable {
         streak = 0
         switch cost {
         case .wreckBuild: buildMinutes = 0
-        case .loseLastPart: buildMinutes = max(0, partsDone - 1) * Self.minutesPerPart
+        case .loseChapter: buildMinutes = point.chapter.firstPart * Self.minutesPerPart     // back to the chapter's start
         }
     }
 }
@@ -306,7 +333,7 @@ func appURL(_ app: String) -> URL? {
 
 // MARK: - Payout preview
 
-/// What a session of `minutes` bolts on, shown before it starts: "Engine done + 15 min into Suspension".
+/// What a session of `minutes` bolts on, shown before it starts: "+5 parts · Frame done, Engine 2/8".
 func payoutPreview(garage g: Garage, minutes: Int) -> String {
     let total = g.buildMinutes + max(0, minutes)
     if total >= Garage.minutesPerBike {
@@ -314,10 +341,13 @@ func payoutPreview(garage g: Garage, minutes: Int) -> String {
         return "Finishes the \(g.bike.model)" + (over > 0 ? " + \(over) min on the next bike" : "")
     }
     let doneNow = g.partsDone, doneAfter = total / Garage.minutesPerPart, into = total % Garage.minutesPerPart
-    let next = BikePart(rawValue: doneAfter)?.name ?? ""
-    guard doneAfter > doneNow else { return "\(minutes) min into \(next) · \(into)/\(Garage.minutesPerPart)" }
-    let parts = (doneNow..<doneAfter).compactMap { BikePart(rawValue: $0)?.name }.joined(separator: ", ")
-    return "\(parts) done" + (into > 0 ? " + \(into) min into \(next)" : "")
+    let landing = BuildPoint(minutes: Double(total)).chapter
+    guard doneAfter > doneNow else { return "\(minutes) min into \(landing.name) · \(into)/\(Garage.minutesPerPart)" }
+    let finished = BikePart.allCases.filter { $0.end > doneNow && $0.end <= doneAfter }.map(\.name)
+    var news = finished.isEmpty ? [] : [finished.joined(separator: ", ") + " done"]
+    if doneAfter > landing.firstPart { news.append("\(landing.name) \(doneAfter - landing.firstPart)/\(landing.parts)") }
+    let gained = doneAfter - doneNow
+    return "+\(gained) part\(gained == 1 ? "" : "s") · " + news.joined(separator: ", ")
 }
 
 // MARK: - Daily quest (yesterday's lap · pit board · get on track) → +10 build minutes once a day

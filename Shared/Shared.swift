@@ -20,8 +20,9 @@ struct WidgetSnapshot: Codable, Equatable {
     struct Goal: Codable, Equatable { var name: String; var done: Int; var goal: Int; var behind: Bool }
     var bikeID = "r6"
     var bikeName = "YZF-R6"
-    var stage = 0                 // parts done, 0...6
+    var stage = 0                 // chapters done, 0...6 (picks the still render)
     var partMinutes = 0           // minutes into the current part
+    var chapterFraction: Double?  // 0..<1 into the current chapter (nil in snapshots from before 40 parts)
     var streak = 0
     var goals: [Goal] = []
     var sessionEnd: Date?         // running and not paused
