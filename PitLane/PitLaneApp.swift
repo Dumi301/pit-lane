@@ -14,11 +14,11 @@ struct PitLaneApp: App {
                 .environment(store)
                 .preferredColorScheme(.dark)
                 .tint(Theme.red)
-                .onChange(of: phase) { if phase == .active, !store.demo { store.tick(); Reminders.reschedule(store.state); Task { await store.flushPartner() } } }
+                .onChange(of: phase) { if phase == .active, !store.demo { store.tick(); Reminders.reschedule(store.state); FocusSync.sync(store.state, until: store.focusUntil); Task { await store.flushPartner() } } }
                 .task {
                     guard !store.demo else { return }      // no permission alert over CI screenshots
                     Reminders.requestPermission()
-                    store.onChange = { [store] in Reminders.reschedule($0); LiveBridge.sync($0, store: store) }
+                    store.onChange = { [store] in Reminders.reschedule($0); LiveBridge.sync($0, store: store); FocusSync.sync($0, until: store.focusUntil) }
                     LiveBridge.sync(store.state, store: store)
                 }
         }
@@ -43,8 +43,8 @@ struct RootView: View {
         }
         .onChange(of: store.prefill) { if store.prefill != nil { tab = 0 } }
         .overlay { if store.needsPledge { PledgeView { tab = 2 } } }   // overlay, not a cover: the shield owns the cover
-        .fullScreenCover(isPresented: Binding(get: { store.state.pendingShield != nil }, set: { _ in })) {
-            ShieldView()
+        .fullScreenCover(isPresented: Binding(get: { store.state.pendingShield != nil || store.bounce != nil }, set: { _ in })) {
+            if store.state.pendingShield != nil { ShieldView() } else { BounceView() }
         }
     }
 }

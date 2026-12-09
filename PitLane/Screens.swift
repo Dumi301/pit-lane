@@ -278,8 +278,11 @@ struct SettingsView: View {
                 } header: { Text("Breaks") } footer: {
                     Text("A break turns blocking off and pauses the session clock. The DM pass opens your Instagram inbox. Every break shows in the Log.")
                 }
-                Section("Blocking") {
+                Section {
                     NavigationLink("Set up blocking") { BlockingSetupView() }
+                    Toggle("Silence notifications", isOn: Binding(get: { s.wrappedValue.focusShortcut ?? false }, set: { s.wrappedValue.focusShortcut = $0 }))
+                } header: { Text("Blocking") } footer: {
+                    Text("Turns your Pit Lane Focus on for each session and off for breaks, through the Pit Lane Focus shortcut. Set it up first: Set up blocking → Silence notifications.")
                 }
                 PartnerSection()
                 Section {
@@ -314,6 +317,11 @@ struct BlockingSetupView: View {
                         Text(steps[i])
                     }
                 }
+            }
+            Section("Silence notifications") {
+                Text("Settings → Focus → + → Custom. Name it Pit Lane. Under People, allow only who may reach you. Under Apps, allow none.")
+                Text("Shortcuts → + → name it exactly Pit Lane Focus. Add Pit Lane → Focus Wanted. Add If → Focus Wanted is true. Inside the If: Pit Lane → Session End, then Set Focus → Pit Lane, On, Until Time → Session End. In Otherwise: Set Focus → Pit Lane, Off.")
+                Text("Then turn on Settings → Blocking → Silence notifications. Starting a session flicks to Shortcuts for a second and back.")
             }
             Section("Auto-start a schedule") {
                 Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")
@@ -494,6 +502,46 @@ struct IntentionEditor: View {
 }
 
 // MARK: - Shield
+
+/// Where the blocking automation lands: a block screen instead of the plain Pit tab.
+struct BounceView: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let g = store.state.garage
+        let name = store.bounce.flatMap { $0.isEmpty ? nil : $0 }
+        let behind = zip(store.state.categories, store.paces()).first { $0.1.tone >= .firm }
+        ZStack {
+            Theme.carbon.ignoresSafeArea()
+            BikeRender(bike: g.bike, stage: g.chaptersDone, building: 0).opacity(0.35).blur(radius: 6)
+            VStack(spacing: 18) {
+                Spacer()
+                Image(systemName: "hand.raised.fill").font(.system(size: 56)).foregroundStyle(Theme.red)
+                Text(name.map { "\($0) is blocked" } ?? "Blocked").font(Theme.display(.largeTitle)).multilineTextAlignment(.center)
+                if let a = store.state.active {
+                    Text("\(Int(store.remaining(a) / 60) + 1) min left in this session").font(Theme.readout(.title2))
+                    Text("That was your free pass. Open a blocked app again and you crash.")
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                } else if let b = behind {
+                    Text(paceMessage(category: b.0.name, pace: b.1) ?? "You're behind on \(b.0.name).")
+                        .font(.headline).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { store.bounce = nil } label: {
+                    Text("Back to work").font(.title3.bold()).frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                if store.state.active != nil, store.pitStopsLeft() > 0 {
+                    Button("Pit stop · \(store.pitStopsLeft()) left") { store.startPass(.pitStop); store.bounce = nil }
+                        .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 4)
+                }
+            }
+            .padding(24)
+        }
+        .preferredColorScheme(.dark)
+        .sensoryFeedback(.warning, trigger: store.bounce)
+    }
+}
 
 /// Shown when an app with an open limit is opened outside a session.
 struct ShieldView: View {

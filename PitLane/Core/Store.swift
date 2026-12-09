@@ -42,6 +42,7 @@ struct Settings: Codable {
     var partnerName: String?
     var partnerTopic: String?
     var partnerAlerts: PartnerAlerts?
+    var focusShortcut: Bool?              // run the "Pit Lane Focus" shortcut on session changes
 }
 
 /// Which events ping the partner.
@@ -83,6 +84,8 @@ final class Store {
     private(set) var state: AppState
     /// Set when a session just ended, so the UI can ask for the one-line note.
     var lastEndedID: UUID?
+    /// A blocked app bounced here (Shortcuts automation): the app's name, or "" if unknown. Not saved.
+    var bounce: String?
     var warning: String?
     /// Set when a schedule reminder is tapped: the start controls fill in from it. Not saved.
     var prefill: Schedule?
@@ -153,6 +156,9 @@ final class Store {
     func remaining(_ a: ActiveSession, now: Date = .now) -> TimeInterval {
         max(0, a.end.timeIntervalSince(state.pass?.start ?? now))
     }
+
+    /// When the iPhone Focus should end: on through a session, off on a break and between sessions.
+    var focusUntil: Date? { state.pass == nil ? state.active?.end : nil }
 
     // MARK: breaks
 

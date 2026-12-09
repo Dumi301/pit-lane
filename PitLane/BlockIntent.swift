@@ -21,7 +21,32 @@ struct BlockedAppOpenedIntent: AppIntent {
         if let app, !app.isEmpty, !inSession { return .result(value: store.appOpened(app)) }   // open limits
         store.blockedAppOpened()   // counts warning/crash only during a session, never on a pass
         await store.flushPartner() // send before iOS suspends the background process (5 s cap per alert)
-        return .result(value: shouldBlock(inSession: inSession, paces: store.paces(), onPass: store.state.pass != nil))
+        let block = shouldBlock(inSession: inSession, paces: store.paces(), onPass: store.state.pass != nil)
+        // Land on the block screen, not the plain Pit tab. A crash has its own result sheet instead.
+        if block, !inSession || store.state.active != nil { store.bounce = app ?? ""; store.warning = nil }
+        return .result(value: block)
+    }
+}
+
+// MARK: - iPhone Focus (the "Pit Lane Focus" shortcut, see FocusSync)
+
+struct FocusWantedIntent: AppIntent {
+    static let title: LocalizedStringResource = "Focus Wanted"
+    static let description = IntentDescription("True while a session runs. False between sessions and during a pit stop or DM pass. Use it in the Pit Lane Focus shortcut: If true, turn the Focus on until Session End, otherwise turn it off.")
+    static let openAppWhenRun = false
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
+        Store.shared.tick()
+        return .result(value: Store.shared.focusUntil != nil)
+    }
+}
+
+struct SessionEndIntent: AppIntent {
+    static let title: LocalizedStringResource = "Session End"
+    static let description = IntentDescription("When the running session ends. Now if no session is running.")
+    static let openAppWhenRun = false
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<Date> {
+        Store.shared.tick()
+        return .result(value: Store.shared.focusUntil ?? .now)
     }
 }
 

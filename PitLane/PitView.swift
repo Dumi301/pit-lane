@@ -243,7 +243,7 @@ struct PitView: View {
         }
         .disabled(left == 0)
         .accessibilityLabel("Pit stop, \(left) left today")
-        Button { store.startPass(.dm); openInstagramInbox() } label: {
+        Button { store.startPass(.dm); if store.state.settings.focusShortcut != true { openInstagramInbox() } } label: {   // with Focus on, the shortcut lands in the inbox
             Label("DMs", systemImage: "bubble.left").frame(maxWidth: .infinity)
         }
         .accessibilityLabel("DM pass, 5 minutes")
