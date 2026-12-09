@@ -22,12 +22,12 @@
       },
       "versions": [
         {
-          "version": "0.1.27",
-          "buildVersion": "27",
-          "date": "2026-12-08T08:21:46Z",
-          "localizedDescription": "Merge branch 'focus-3d'",
-          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.27/PitLane.ipa",
-          "size": 16400073,
+          "version": "0.1.37",
+          "buildVersion": "37",
+          "date": "2026-12-09T14:18:46Z",
+          "localizedDescription": "Merge branch 'bikes-3d'",
+          "downloadURL": "https://github.com/Dumi301/pit-lane/releases/download/v0.1.37/PitLane.ipa",
+          "size": 59311500,
           "minOSVersion": "26.0"
         }
       ]
