@@ -305,8 +305,7 @@ struct BlockingSetupView: View {
         "Choose the apps to block (Instagram, TikTok…). Leave \"Is Opened\" ticked. Never pick Pit Lane.",
         "Pick \"Run Immediately\" and turn off \"Notify When Run\". Tap Next → New Blank Automation.",
         "Add action: Pit Lane → Blocked App Opened. For an open limit, make one automation per app and type its name in App, the same as in Goals → Open limits.",
-        "Add action: If → Result is true.",
-        "Inside the If, add: Open App → Pit Lane. Done.",
+        "Done. Pit Lane opens itself when it blocks, no If needed.",
     ]
     var body: some View {
         List {
@@ -320,7 +319,7 @@ struct BlockingSetupView: View {
             }
             Section("Silence notifications") {
                 Text("Settings → Focus → + → Custom. Name it Pit Lane. Under People, allow only who may reach you. Under Apps, allow none.")
-                Text("Shortcuts → + → name it exactly Pit Lane Focus. Add Pit Lane → Focus Wanted. Add If → Focus Wanted is true. Inside the If: Pit Lane → Session End, then Set Focus → Pit Lane, On, Until Time → Session End. In Otherwise: Set Focus → Pit Lane, Off.")
+                Text("Shortcuts → + → name it exactly Pit Lane Focus. Add Pit Lane → Focus Wanted. Add If → Focus Wanted is true. Inside the If: Pit Lane → Session End, then Set Focus → Pit Lane, On, Until Time → Session End. In Otherwise: Set Focus → Pit Lane, Off. Last, after End If, add Nothing, so the shortcut never asks to share a date.")
                 Text("Then turn on Settings → Blocking → Silence notifications. Starting a session flicks to Shortcuts for a second and back.")
             }
             Section("Auto-start a schedule") {

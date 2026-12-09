@@ -1,7 +1,7 @@
 import AppIntents
 
 /// Route B blocking (free Apple ID: no Screen Time API). A Shortcuts "App is opened"
-/// automation runs this, then "If Result is true → Open Pit Lane".
+/// automation runs this; when it blocks, it brings Pit Lane forward itself.
 /// Runs in the background in the app process, on the same Store the UI uses.
 struct BlockedAppOpenedIntent: AppIntent {
     static let title: LocalizedStringResource = "Blocked App Opened"
