@@ -55,7 +55,7 @@ struct PitWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let s: WidgetSnapshot
     var body: some View {
-        let fraction = Double(s.partMinutes) / 30
+        let fraction = s.chapterFraction ?? Double(s.partMinutes) / 30
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 thumb(s.bikeID, s.stage).resizable().scaledToFill()

@@ -17,5 +17,5 @@ None: a plain lit studio (art/garage.py), no HDRI or textures. The R1's paddock 
 
 # Live 3D (PitLane/Models)
 
-- **r6.usdz**: exported from the r6 model above with `garage.py ... export` (simplified, textures at 512 px). Same licence and credit as the model.
+- **r6.usdz, zx6r.usdz, r1.usdz, s1000rr.usdz, v4sp.usdz, brutale.usdz**: each exported from the model of the same name above with `PL_TRIS=120000 garage.py <bike> ... export` (simplified to 120k triangles, textures at 512 px). Same licence and credit as its model.
 - **garage_env.jpg**: lighting for the live 3D view, from "Garage" by Poly Haven (CC0), https://polyhaven.com/a/garage

@@ -4,7 +4,8 @@ Run:  blender -b --factory-startup -P art/garage.py -- <bike> <out_dir> [samples
   stages: comma list of 0..40 (default all). 0 = nothing built, 40 = finished bike.
   mode:   render (default) | classify (flat colour per step, Workbench, seconds)
           | export: <out_dir>/<bike>.usdz for the app's live 3D view, one mesh per step (step_00 = stand,
-            step_01..step_40), simplified to PL_TRIS triangles, textures at most PL_TEX px (512), Y up
+            step_01..step_40), simplified to PL_TRIS triangles, textures at most PL_TEX px (512), Y up.
+            Then run art/usdz_clean.py on it (plain 8-bit PNGs; SceneKit aborts on some source formats)
 Look (PL_LOOK): ghost = parts to come are see-through in place | xghost = exploded + see-through
   | xreal = exploded with real materials (parts diagram) | next = ghost, but the next step floats out, real. PL_EXPLODE = how far parts float out (m).
 No room: the bike stands on a dark floor in the dark, and post.py melts the frame into the app's carbon.

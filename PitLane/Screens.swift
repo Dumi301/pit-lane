@@ -13,12 +13,12 @@ struct GarageView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     VStack(alignment: .leading, spacing: 10) {
-                        BikeRender(bike: g.bike, stage: g.partsDone)
+                        BikeRender(bike: g.bike, stage: g.chaptersDone)
                             .clipShape(.rect(cornerRadius: 14))
                         HStack(alignment: .firstTextBaseline) {
                             Text("\(g.bike.make) \(g.bike.model)").font(.headline)
                             Spacer()
-                            Text("\(g.partsDone)/6 parts").font(Theme.readout(.subheadline, weight: .semibold)).foregroundStyle(.secondary)
+                            Text("\(g.partsDone)/\(BikePart.partCount) parts").font(Theme.readout(.subheadline, weight: .semibold)).foregroundStyle(.secondary)
                         }
                     }
 
@@ -107,7 +107,7 @@ struct GoalsView: View {
                                 Text("\(hours(done)) / \(hours(c.weeklyGoalMinutes))").font(Theme.readout(.title3))
                             }
                             Bar(value: Double(done) / Double(max(1, c.weeklyGoalMinutes)), color: Theme.toneColor(p.tone), height: 6)
-                            if let msg = paceMessage(category: c.name, pace: p) {
+                            if let msg = paceMessage(category: c.name, pace: p, inRow: true) {
                                 Text(msg).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
@@ -278,8 +278,11 @@ struct SettingsView: View {
                 } header: { Text("Breaks") } footer: {
                     Text("A break turns blocking off and pauses the session clock. The DM pass opens your Instagram inbox. Every break shows in the Log.")
                 }
-                Section("Blocking") {
+                Section {
                     NavigationLink("Set up blocking") { BlockingSetupView() }
+                    Toggle("Silence notifications", isOn: Binding(get: { s.wrappedValue.focusShortcut ?? false }, set: { s.wrappedValue.focusShortcut = $0 }))
+                } header: { Text("Blocking") } footer: {
+                    Text("Turns your Pit Lane Focus on for each session and off for breaks, through the Pit Lane Focus shortcut. Set it up first: Set up blocking → Silence notifications.")
                 }
                 PartnerSection()
                 Section {
@@ -302,8 +305,7 @@ struct BlockingSetupView: View {
         "Choose the apps to block (Instagram, TikTok…). Leave \"Is Opened\" ticked. Never pick Pit Lane.",
         "Pick \"Run Immediately\" and turn off \"Notify When Run\". Tap Next → New Blank Automation.",
         "Add action: Pit Lane → Blocked App Opened. For an open limit, make one automation per app and type its name in App, the same as in Goals → Open limits.",
-        "Add action: If → Result is true.",
-        "Inside the If, add: Open App → Pit Lane. Done.",
+        "Done. Pit Lane opens itself when it blocks, no If needed.",
     ]
     var body: some View {
         List {
@@ -314,6 +316,11 @@ struct BlockingSetupView: View {
                         Text(steps[i])
                     }
                 }
+            }
+            Section("Silence notifications") {
+                Text("Settings → Focus → + → Custom. Name it Pit Lane. Under People, allow only who may reach you. Under Apps, allow none.")
+                Text("Shortcuts → + → name it exactly Pit Lane Focus. Add Pit Lane → Focus Wanted. Add If → Focus Wanted is true. Inside the If: Pit Lane → Session End, then Set Focus → Pit Lane, On, Until Time → Session End. In Otherwise: Set Focus → Pit Lane, Off. Last, after End If, add Nothing, so the shortcut never asks to share a date.")
+                Text("Then turn on Settings → Blocking → Silence notifications. Starting a session flicks to Shortcuts for a second and back.")
             }
             Section("Auto-start a schedule") {
                 Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")
@@ -346,8 +353,11 @@ struct CreditsView: View {
                 ForEach(models, id: \.0) { m in
                     LabeledContent(m.0) { Text("\(m.1) · \(m.2)").foregroundStyle(.secondary) }
                 }
-            } header: { Text("3D models, Sketchfab") } footer: { Text("Rendered in Blender. Renders are adaptations of the originals.") }
-            Section("Workshop") { LabeledContent("Auto Shop 01", value: "Poly Haven · CC0") }
+            } header: { Text("3D models, Sketchfab") } footer: { Text("Rendered and simplified in Blender. The renders and the live 3D bikes are adaptations of the originals.") }
+            Section("Workshop") {
+                LabeledContent("Auto Shop 01", value: "Poly Haven · CC0")
+                LabeledContent("Garage (3D lighting)", value: "Poly Haven · CC0")
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.carbon.ignoresSafeArea())
@@ -492,6 +502,46 @@ struct IntentionEditor: View {
 
 // MARK: - Shield
 
+/// Where the blocking automation lands: a block screen instead of the plain Pit tab.
+struct BounceView: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let g = store.state.garage
+        let name = store.bounce.flatMap { $0.isEmpty ? nil : $0 }
+        let behind = zip(store.state.categories, store.paces()).first { $0.1.tone >= .firm }
+        ZStack {
+            Theme.carbon.ignoresSafeArea()
+            BikeRender(bike: g.bike, stage: g.chaptersDone, building: 0).opacity(0.35).blur(radius: 6)
+            VStack(spacing: 18) {
+                Spacer()
+                Image(systemName: "hand.raised.fill").font(.system(size: 56)).foregroundStyle(Theme.red)
+                Text(name.map { "\($0) is blocked" } ?? "Blocked").font(Theme.display(.largeTitle)).multilineTextAlignment(.center)
+                if let a = store.state.active {
+                    Text("\(Int(store.remaining(a) / 60) + 1) min left in this session").font(Theme.readout(.title2))
+                    Text("That was your free pass. Open a blocked app again and you crash.")
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                } else if let b = behind {
+                    Text(paceMessage(category: b.0.name, pace: b.1) ?? "You're behind on \(b.0.name).")
+                        .font(.headline).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { store.bounce = nil } label: {
+                    Text("Back to work").font(.title3.bold()).frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                if store.state.active != nil, store.pitStopsLeft() > 0 {
+                    Button("Pit stop · \(store.pitStopsLeft()) left") { store.startPass(.pitStop); store.bounce = nil }
+                        .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 4)
+                }
+            }
+            .padding(24)
+        }
+        .preferredColorScheme(.dark)
+        .sensoryFeedback(.warning, trigger: store.bounce)
+    }
+}
+
 /// Shown when an app with an open limit is opened outside a session.
 struct ShieldView: View {
     @Environment(Store.self) private var store
@@ -505,7 +555,7 @@ struct ShieldView: View {
         let streak = i.map { intentionStreak($0, opens: store.state.opens?[key] ?? [], now: .now) } ?? 0
         ZStack {
             Theme.carbon.ignoresSafeArea()
-            BikeRender(bike: g.bike, stage: g.partsDone, building: 0).opacity(0.35).blur(radius: 6)
+            BikeRender(bike: g.bike, stage: g.chaptersDone, building: 0).opacity(0.35).blur(radius: 6)
             VStack(spacing: 18) {
                 Spacer()
                 Text("\(name) again?").font(Theme.display(.largeTitle)).multilineTextAlignment(.center)

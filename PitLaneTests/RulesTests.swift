@@ -5,34 +5,47 @@ import Foundation
 struct GarageTests {
     @Test func partsAccumulateAndBikeCompletes() {
         var g = Garage()
-        g.finish(minutes: 45)
-        #expect(g.partsDone == 1 && g.nextPart == .engine && g.streak == 1)
-        g.finish(minutes: 150)              // 195 → 1 bike (6 parts × 30) + 15 carry
+        g.finish(minutes: 100)              // 6 parts (all of Frame) + 10
+        #expect(g.partsDone == 6 && g.point.chapter == .engine && g.chaptersDone == 1 && g.streak == 1)
+        g.finish(minutes: 515)              // 615 → 1 bike (40 parts × 15) + 15 carry
         #expect(g.bikesBuilt == 1 && g.buildMinutes == 15 && g.streak == 2)
-        #expect(g.bike == BikeModel.lineup[1] && g.nextPart == .frame)
+        #expect(g.bike == BikeModel.lineup[1] && g.point.chapter == .frame && g.partsDone == 1)
     }
 
     @Test func manualTimeBuildsButKeepsStreak() {
         var g = Garage(); g.finish(minutes: 30)
-        g.add(minutes: 100)                 // 130 → 4 parts + 10
-        #expect(g.partsDone == 4 && g.nextPart == .exhaust && g.streak == 1)
-        #expect(abs(g.partProgress - 10.0 / 30) < 1e-9)
+        g.add(minutes: 100)                 // 130 → 8 parts + 10
+        #expect(g.partsDone == 8 && g.point.chapter == .engine && g.point.partInChapter == 3 && g.streak == 1)
+        #expect(abs(g.partProgress - 10.0 / 15) < 1e-9)
     }
 
     @Test func lineupWrapsAround() {
         #expect(BikeModel.at(0).id == "r6" && BikeModel.at(6).id == "r6" && BikeModel.at(11).id == "brutale")
     }
 
-    @Test func loseLastPartDropsOnePartAndPartial() {
-        var g = Garage(); g.finish(minutes: 75)   // 2 parts + 15
-        g.crash(cost: .loseLastPart)
-        #expect(g.buildMinutes == 30 && g.streak == 0)
-        g.crash(cost: .loseLastPart); g.crash(cost: .loseLastPart)
-        #expect(g.buildMinutes == 0)               // never negative
+    @Test func loseChapterGoesBackToTheChapterStart() {
+        var g = Garage(); g.finish(minutes: 140)  // Frame done (90) + Engine parts 1-3 + 5
+        g.crash(cost: .loseChapter)
+        #expect(g.buildMinutes == 90 && g.streak == 0 && g.point.chapter == .engine)
+        g.crash(cost: .loseChapter)                // already at Engine's start: nothing more to lose
+        #expect(g.buildMinutes == 90)
+        var early = Garage(buildMinutes: 40); early.crash(cost: .loseChapter)
+        #expect(early.buildMinutes == 0)
+    }
+
+    @Test func chaptersSplitFortyPartsLikeTheModel() {
+        #expect(BikePart.partCount == 40 && Garage.minutesPerBike == 600)
+        #expect(BikePart.allCases.map(\.parts) == [6, 8, 6, 8, 4, 8])
+        #expect(BikePart.of(part: 0) == .frame && BikePart.of(part: 5) == .frame && BikePart.of(part: 6) == .engine)
+        #expect(BikePart.of(part: 39) == .bodywork && BikePart.of(part: 40) == nil && BikePart.of(part: -1) == nil)
+        let p = BuildPoint(minutes: 6 * 15 + 2 * 15 + 7.5)    // Engine part 3, half done
+        #expect(p.part == 8 && p.chapter == .engine && p.partInChapter == 3 && p.partMinutes == 7.5)
+        #expect(abs(p.chapterFraction - 2.5 / 8) < 1e-9)
+        #expect(BuildPoint(minutes: 9999).part == 39)          // a session past the bike's end stays on the last part
     }
 
     @Test func wreckScrapsBuildButKeepsFinishedBikes() {
-        var g = Garage(); g.finish(minutes: 200)
+        var g = Garage(); g.finish(minutes: Garage.minutesPerBike + 50)
         g.crash(cost: .wreckBuild)
         #expect(g.buildMinutes == 0 && g.bikesBuilt == 1 && g.bestStreak == 1)
     }
@@ -117,7 +130,7 @@ struct StoreBreakTests {
         // v0.1 save: no pass/passes keys, no manual key on sessions.
         let json = #"{"categories":[{"id":"6F1C1B0E-8B1A-4C55-9C1E-2B8C1D1E1F10","name":"School","weeklyGoalMinutes":600}],"sessions":[{"id":"7F1C1B0E-8B1A-4C55-9C1E-2B8C1D1E1F10","start":0,"minutes":30,"categoryID":"6F1C1B0E-8B1A-4C55-9C1E-2B8C1D1E1F10","outcome":"finished","note":""}],"garage":{"buildMinutes":95,"bikesBuilt":0,"streak":3,"bestStreak":4},"settings":{"failCost":"loseLastPart","paceHour":19,"recapHour":20}}"#
         let s = try JSONDecoder().decode(AppState.self, from: Data(json.utf8))
-        #expect(s.garage.partsDone == 3 && s.pass == nil && s.sessions[0].manual == nil)
+        #expect(s.garage.partsDone == 6 && s.settings.failCost == .loseChapter && s.pass == nil && s.sessions[0].manual == nil)
         #expect(s.settings.partnerTopic == nil && s.settings.partnerAlerts == nil && s.partnerOutbox == nil && s.partnerSent == nil)
         #expect(s.intentions == nil && s.opens == nil && s.allowUntil == nil && s.pendingShield == nil)
         #expect(s.questDone == nil && s.schedules == nil && s.pledgedAt == nil && s.garage.repairKits == nil && s.garage.lastLostStreak == nil)
@@ -272,15 +285,16 @@ struct OpenLimitStoreTests {
 
 struct PayoutTests {
     @Test func previewNamesWhatBoltsOn() {
-        let g = Garage(buildMinutes: 20)                    // 20/30 into Frame
-        #expect(payoutPreview(garage: g, minutes: 5) == "5 min into Frame · 25/30")
-        #expect(payoutPreview(garage: g, minutes: 10) == "Frame done")
-        #expect(payoutPreview(garage: g, minutes: 25) == "Frame done + 15 min into Engine")
-        #expect(payoutPreview(garage: g, minutes: 75) == "Frame, Engine, Suspension done + 5 min into Wheels")
+        let g = Garage(buildMinutes: 20)                    // Frame part 2, 5/15
+        #expect(payoutPreview(garage: g, minutes: 5) == "5 min into Frame · 10/15")
+        #expect(payoutPreview(garage: g, minutes: 10) == "+1 part · Frame 2/6")
+        #expect(payoutPreview(garage: g, minutes: 70) == "+5 parts · Frame done")
+        #expect(payoutPreview(garage: g, minutes: 100) == "+7 parts · Frame done, Engine 2/8")
+        #expect(payoutPreview(garage: g, minutes: 300) == "+20 parts · Frame, Engine, Suspension done, Wheels 1/8")
     }
 
     @Test func previewCrossesIntoTheNextBike() {
-        let g = Garage(buildMinutes: 170)                   // 5 parts + 20 → Bodywork needs 10
+        let g = Garage(buildMinutes: 590)                   // last part, 5/15 → needs 10
         #expect(payoutPreview(garage: g, minutes: 10) == "Finishes the YZF-R6")
         #expect(payoutPreview(garage: g, minutes: 45) == "Finishes the YZF-R6 + 35 min on the next bike")
         // The preview must agree with what finish() actually does.
@@ -378,12 +392,12 @@ struct RepairKitTests {
     }
 
     @Test func kitGivesBackTheStreakNotTheBuildWithin24h() {
-        var g = Garage(buildMinutes: 75, streak: 5, bestStreak: 5, repairKits: 1)
-        g.crash(cost: .loseLastPart, at: t0)
-        #expect(g.streak == 0 && g.buildMinutes == 30 && g.repairable(now: t0) == 5)
+        var g = Garage(buildMinutes: 140, streak: 5, bestStreak: 5, repairKits: 1)
+        g.crash(cost: .loseChapter, at: t0)
+        #expect(g.streak == 0 && g.buildMinutes == 90 && g.repairable(now: t0) == 5)
         let first = g.useRepairKit(now: t0.addingTimeInterval(23 * 3600))
         #expect(first)
-        #expect(g.streak == 5 && g.buildMinutes == 30 && g.repairKits == 0)
+        #expect(g.streak == 5 && g.buildMinutes == 90 && g.repairKits == 0)
         let again = g.useRepairKit(now: t0.addingTimeInterval(23 * 3600))
         #expect(!again)      // never twice for one crash
     }
@@ -403,7 +417,7 @@ struct RepairKitTests {
 
     @Test func sessionsAfterTheCrashStack() {
         var g = Garage(streak: 4, repairKits: 1)
-        g.crash(cost: .loseLastPart, at: t0)
+        g.crash(cost: .loseChapter, at: t0)
         g.finish(minutes: 30)                                                  // back on track before using the kit
         let repaired = g.useRepairKit(now: t0.addingTimeInterval(3600))
         #expect(repaired && g.streak == 5 && g.bestStreak == 5)
@@ -435,4 +449,10 @@ struct ScheduleStoreTests {
         store.deleteSchedules(store.state.schedules!.map(\.id))
         #expect(store.state.schedules?.isEmpty == true)
     }
+}
+
+@Test func paceMessageDropsTheHeadInARow() {
+    let firm = Pace(doneMinutes: 0, expectedMinutes: 200, goalMinutes: 600)
+    #expect(paceMessage(category: "School", pace: firm) == "School: 0h/10h. You're falling behind. 10h left. Get in the pit lane.")
+    #expect(paceMessage(category: "School", pace: firm, inRow: true) == "You're falling behind. 10h left. Get in the pit lane.")
 }

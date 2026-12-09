@@ -13,8 +13,8 @@ enum LiveBridge {
         let g = s.garage
         let now = Date.now
         WidgetSnapshot(
-            bikeID: g.bike.id, bikeName: g.bike.model, stage: g.partsDone,
-            partMinutes: g.buildMinutes % Garage.minutesPerPart, streak: g.streak,
+            bikeID: g.bike.id, bikeName: g.bike.model, stage: g.chaptersDone,
+            partMinutes: g.buildMinutes % Garage.minutesPerPart, chapterFraction: g.point.chapterFraction, streak: g.streak,
             goals: s.categories.map { c in
                 let done = store.doneMinutesThisWeek(c.id, now: now)
                 return .init(name: c.name, done: done, goal: c.weeklyGoalMinutes,
@@ -34,7 +34,7 @@ enum LiveBridge {
         let g = s.garage
         let state = SessionActivity.ContentState(
             end: a.end, pausedLeft: s.pass != nil ? store.remaining(a) : nil, breakLabel: s.pass?.kind.label,
-            stage: g.partsDone, partName: g.nextPart?.name ?? "Bodywork")
+            stage: g.chaptersDone, partName: g.point.chapter.name)
         let content = ActivityContent(state: state, staleDate: s.pass == nil ? a.end : nil)
         if !Activity<SessionActivity>.activities.isEmpty {
             Task { await updateAll(content) }

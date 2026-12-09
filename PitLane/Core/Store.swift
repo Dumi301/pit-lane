@@ -35,13 +35,14 @@ struct ActiveSession: Codable {
 }
 
 struct Settings: Codable {
-    var failCost = FailCost.loseLastPart
+    var failCost = FailCost.loseChapter
     var paceHour = 19
     var recapHour = 20
     // Accountability partner (optional: old saves have no keys).
     var partnerName: String?
     var partnerTopic: String?
     var partnerAlerts: PartnerAlerts?
+    var focusShortcut: Bool?              // run the "Pit Lane Focus" shortcut on session changes
 }
 
 /// Which events ping the partner.
@@ -83,6 +84,8 @@ final class Store {
     private(set) var state: AppState
     /// Set when a session just ended, so the UI can ask for the one-line note.
     var lastEndedID: UUID?
+    /// A blocked app bounced here (Shortcuts automation): the app's name, or "" if unknown. Not saved.
+    var bounce: String?
     var warning: String?
     /// Set when a schedule reminder is tapped: the start controls fill in from it. Not saved.
     var prefill: Schedule?
@@ -98,6 +101,8 @@ final class Store {
         if demo {
             state = .demo(running: args.contains("-demoRunning"), pass: args.contains("-demoPass"), shield: args.contains("-demoShield"),
                           bike3D: args.contains("-demo3D"))
+            // `-demoBike N` (read by UserDefaults from the launch args): screenshot bike N of the six.
+            if args.contains("-demoBike") { state.garage.bikesBuilt = UserDefaults.standard.integer(forKey: "demoBike") }
         } else if let saved = try? JSONDecoder().decode(AppState.self, from: Data(contentsOf: Self.fileURL)) {
             state = saved
             // A save from before the pledge shipped: this rider already committed, skip the first-launch screen.
@@ -151,6 +156,9 @@ final class Store {
     func remaining(_ a: ActiveSession, now: Date = .now) -> TimeInterval {
         max(0, a.end.timeIntervalSince(state.pass?.start ?? now))
     }
+
+    /// When the iPhone Focus should end: on through a session, off on a break and between sessions.
+    var focusUntil: Date? { state.pass == nil ? state.active?.end : nil }
 
     // MARK: breaks
 
@@ -430,7 +438,8 @@ extension AppState {
     static func demo(running: Bool, pass: Bool, shield: Bool = false, bike3D: Bool = false, now: Date = .now) -> AppState {
         var s = AppState()
         let cats = s.categories.map(\.id)
-        s.garage = Garage(buildMinutes: 2 * Garage.minutesPerPart + 18, bikesBuilt: bike3D ? 0 : 2, streak: 6, bestStreak: 11)
+        s.garage = Garage(buildMinutes: 8 * Garage.minutesPerPart + 9,     // Engine, part 3 of 8
+                          bikesBuilt: bike3D ? 0 : 2, streak: 6, bestStreak: 11)
         let h: Double = 3600
         s.sessions = [
             SessionRecord(start: now.addingTimeInterval(-3 * h), minutes: 50, categoryID: cats[0], outcome: .finished, note: "Mate: integrale, 12 exercitii"),

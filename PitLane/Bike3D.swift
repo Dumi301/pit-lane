@@ -80,6 +80,7 @@ struct Bike3D: UIViewRepresentable {
         private var ghostCopy: SCNNode?
         private var shown = -1                            // built count the materials were last set for
         private var latest: (steps: Double, building: Bool) = (0, false)
+        private var lastFill: (built: Int, frac: Float, building: Bool)?   // what the shader was last given
         private var exploded = false
         private var idle: Task<Void, Never>?
 
@@ -178,6 +179,11 @@ struct Bike3D: UIViewRepresentable {
                     ghostCopy = copy
                 }
             }
+            // SwiftUI calls this every tick (the onExplode closure makes every Bike3D look new); touching a
+            // material, even with the same value, makes SceneKit redraw, so only touch it on a real change.
+            let fill = (built: built, frac: Float(frac), building: building)
+            if let last = lastFill, last == fill { return }
+            lastFill = fill
             if built < parts.count {
                 parts[built].enumerateHierarchy { n, _ in
                     n.geometry?.materials.forEach {
@@ -229,7 +235,7 @@ struct Bike3D: UIViewRepresentable {
             SCNTransaction.animationDuration = out ? 0.6 : 0.9
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             for (i, p) in parts.enumerated() { p.position = out ? self.out[i] : rest[i] }
-            camera.camera?.fieldOfView = out ? 46 : 28.8          // zoom out so the flying parts stay in frame
+            camera.camera?.fieldOfView = out ? 62 : 28.8          // zoom out so the flying parts stay in frame, side-on too
             if !out {
                 view?.defaultCameraController.stopInertia()
                 view?.defaultCameraController.target = Self.centre     // undo a two-finger move too

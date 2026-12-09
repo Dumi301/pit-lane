@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Stage renders shipped in PitLane/Renders: `<bike>_<stage>.jpg`, stage 0 = all ghost, 6 = finished.
+/// Stage renders shipped in PitLane/Renders: `<bike>_<stage>.jpg`, one per chapter: 0 = all ghost, 6 = finished.
 @MainActor
 enum Renders {
     private static var cache: [String: UIImage] = [:]
@@ -47,7 +47,7 @@ struct BikeRender: View {
             withAnimation(.easeOut(duration: 0.6)) { flash = false }
         }
         .accessibilityElement()
-        .accessibilityLabel("\(bike.make) \(bike.model), \(stage) of 6 parts built")
+        .accessibilityLabel("\(bike.make) \(bike.model), \(stage) of 6 chapters built")
     }
 
     @ViewBuilder private func layer(_ s: Int) -> some View {
