@@ -197,8 +197,13 @@ final class Store {
         max(0, a.end.timeIntervalSince(state.pass?.start ?? now))
     }
 
-    /// When the iPhone Focus should end: on through a session, off on a break and between sessions.
-    var focusUntil: Date? { state.pass == nil ? state.active?.end : nil }
+    /// When the iPhone Focus should end: on through a session and its longest overtime, off on a break.
+    /// Banking overtime turns it off (Pit Lane in front, or the Any App Opened automation).
+    var focusUntil: Date? {
+        guard state.pass == nil else { return nil }
+        if let a = state.active { return a.end.addingTimeInterval(Double(a.minutes) * 60) }
+        return state.overtime.map { $0.start.addingTimeInterval(Double($0.cap) * 60) }
+    }
 
     // MARK: breaks
 

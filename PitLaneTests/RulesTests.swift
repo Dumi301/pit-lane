@@ -139,7 +139,9 @@ struct StoreBreakTests {
         guard let a = store.state.active else { Issue.record("no session"); return }
         store.tick(now: a.end.addingTimeInterval(14 * 60))
         #expect(store.state.active == nil && store.state.overtime != nil && store.lastEndedID == nil)
+        #expect(store.focusUntil == a.end.addingTimeInterval(60 * 60))                // Focus stays on to the cap
         store.endOvertime(now: a.end.addingTimeInterval(14 * 60))
+        #expect(store.focusUntil == nil)
         #expect(store.state.overtime == nil && store.state.sessions.first?.minutes == 70 && store.lastEndedID != nil)
         store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
         guard let b = store.state.active else { Issue.record("no session"); return }

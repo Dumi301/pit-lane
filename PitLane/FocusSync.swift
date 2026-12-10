@@ -3,8 +3,8 @@ import UIKit
 /// iPhone Focus during sessions. An app can't switch Focus itself, so Pit Lane runs the user's
 /// "Pit Lane Focus" shortcut (Focus Wanted → Set Focus on until Session End, or off) and comes back.
 /// Only while the app is in front. A break ending in the background is caught on the next open (the
-/// blocking automation bounces here anyway). A session ending in the background needs nothing: the
-/// Focus was set to turn off at its end.
+/// blocking automation bounces here anyway). The Focus runs to the session's end plus its overtime
+/// cap; banking overtime turns it off (here, or the Any App Opened automation).
 @MainActor enum FocusSync {
     static let shortcut = "Pit Lane Focus"
     private static let key = "focusSentUntil"

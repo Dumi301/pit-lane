@@ -323,7 +323,7 @@ struct BlockingSetupView: View {
                 Text("Then turn on Settings → Blocking → Silence notifications. Starting a session flicks to Shortcuts for a second and back.")
             }
             Section("Overtime") {
-                Text("When a session's time is up, Pit Lane keeps counting until you open any app, up to the session's length again, rounded down to 5 min. For that it needs a second automation: Shortcuts → Automation → + → App, tick every app except the blocked ones, Run Immediately, Notify off, action Pit Lane → Any App Opened.")
+                Text("When a session's time is up, Pit Lane keeps counting until you open any app, up to the session's length again, rounded down to 5 min. For that it needs a second automation: Shortcuts → Automation → + → App, tick every app except the blocked ones, Run Immediately, Notify off, action Pit Lane → Any App Opened, then If Result is true → Set Focus → Pit Lane, Off.")
             }
             Section("Auto-start a schedule") {
                 Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")

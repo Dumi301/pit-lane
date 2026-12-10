@@ -34,12 +34,14 @@ struct BlockedAppOpenedIntent: AppIntent {
 /// The "any app" automation: every app ticked (Instagram can stay in its own). Ends overtime, nothing else.
 struct AnyAppOpenedIntent: AppIntent {
     static let title: LocalizedStringResource = "Any App Opened"
-    static let description = IntentDescription("After a session's time is up, Pit Lane keeps counting overtime until you open any app. Run this from an App automation with every app ticked. It does nothing else.")
+    static let description = IntentDescription("After a session's time is up, Pit Lane keeps counting overtime until you open any app. Run this from an App automation with every app ticked. Returns true when it just ended overtime: then turn the Pit Lane Focus off.")
     static let openAppWhenRun = false
-    @MainActor func perform() async throws -> some IntentResult {
-        Store.shared.tick()
-        Store.shared.endOvertime()
-        return .result()
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
+        let store = Store.shared
+        store.tick()
+        let running = store.state.overtime != nil
+        store.endOvertime()
+        return .result(value: running)
     }
 }
 
