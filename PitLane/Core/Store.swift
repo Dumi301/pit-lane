@@ -142,7 +142,16 @@ final class Store {
 
     /// Call on every foreground / tick: expires a pass, then finishes the session once its time is up.
     func tick(now: Date = .now) {
-        if let p = state.pass, now >= p.end { endPass(at: p.end) }
+        if let p = state.pass, now >= p.end {
+            endPass(at: p.end)
+            if overstayed(passEnd: p.end, now: now), let a = state.active {
+                if state.settings.partnerAlerts?.crash ?? true {
+                    queuePartner("crash-\(Int(a.start.timeIntervalSince1970))",
+                                 .overstayed(category: category(a.categoryID)?.name ?? "focus", minutes: a.minutes, kind: p.kind.label))
+                }
+                end(a, outcome: .crashed)
+            }
+        }
         if state.settings.partnerTopic != nil, state.settings.partnerAlerts?.harshPace ?? true {
             for (c, p) in zip(state.categories, paces(now: now)) where p.tone == .harsh {
                 queuePartner(paceAlertID(category: c.id, now: now), .behind(category: c.name, owedMinutes: p.expectedMinutes - p.doneMinutes))
@@ -219,7 +228,7 @@ final class Store {
         case .warning:
             a.violations += 1
             state.active = a
-            warning = "That's your one free pass. Open a blocked app again and you crash."
+            warning = strikeText(a.violations).body
             save()
         case .crash:
             if state.settings.partnerAlerts?.crash ?? true {

@@ -69,9 +69,16 @@ struct GarageTests {
         #expect(pitStopsLeft(perDay: 3, startsToday: today + today, now: now, calendar: cal) == 0)
     }
 
-    @Test func graceWarnsOnceThenCrashes() {
+    @Test func twoWarningShotsThenCrash() {
         #expect(violation(afterPrior: 0) == .warning)
-        #expect(violation(afterPrior: 1) == .crash)
+        #expect(violation(afterPrior: 1) == .warning)
+        #expect(violation(afterPrior: 2) == .crash)
+    }
+
+    @Test func overstayGraceIsTwoMinutes() {
+        let end = Date(timeIntervalSince1970: 1_000_000)
+        #expect(!overstayed(passEnd: end, now: end.addingTimeInterval(119)))
+        #expect(overstayed(passEnd: end, now: end.addingTimeInterval(121)))
     }
 }
 
@@ -117,6 +124,28 @@ struct StoreBreakTests {
         #expect(store.state.active == nil && store.state.pass == nil && t0 <= .now)
     }
 
+    @Test func thirdBlockedOpenCrashes() {
+        let store = Store.shared
+        store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
+        store.blockedAppOpened(); store.blockedAppOpened()
+        #expect(store.state.active?.violations == 2)
+        store.blockedAppOpened()
+        #expect(store.state.active == nil && store.state.sessions.first?.outcome == .crashed)
+    }
+
+    @Test func backWithinGraceKeepsTheSessionOverstayCrashesIt() {
+        let store = Store.shared
+        for (late, survives) in [(60.0, true), (180.0, false)] {
+            store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
+            guard let a = store.state.active, store.startPass(.dm, now: a.start.addingTimeInterval(60)), let p = store.state.pass
+            else { Issue.record("no session or pass"); return }
+            store.tick(now: p.end.addingTimeInterval(late))
+            #expect(store.state.pass == nil)
+            #expect((store.state.active != nil) == survives)
+            if survives { store.giveUp() } else { #expect(store.state.sessions.first?.outcome == .crashed) }
+        }
+    }
+
     @Test func manualLogCountsForTheWeek() {
         let store = Store.shared
         let id = store.state.categories[0].id
@@ -155,7 +184,7 @@ struct ReminderTests {
 struct PartnerTests {
     @Test func messagesCarryCategoryAndMinutesOnly() {
         let crash = partnerMessage(.crashed(category: "School / BAC", minutes: 45))
-        #expect(crash.body == "Crashed a 45-min School / BAC session. Opened a blocked app twice.")
+        #expect(crash.body == "Crashed a 45-min School / BAC session. Opened a blocked app three times.")
         #expect(partnerMessage(.gaveUp(category: "Gym", minutes: 45, after: 12)).body == "Bailed on a 45-min Gym session at 12 min.")
         #expect(partnerMessage(.behind(category: "Work", owedMinutes: 360)).body.hasPrefix("6h behind on Work"))
     }

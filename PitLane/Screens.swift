@@ -276,7 +276,7 @@ struct SettingsView: View {
                     LabeledContent("Pit stop", value: "\(Pass.pitStopMinutes) min · \(Pass.pitStopsPerDay) a day")
                     LabeledContent("DM pass", value: "\(Pass.dmMinutes) min · any time")
                 } header: { Text("Breaks") } footer: {
-                    Text("A break turns blocking off and pauses the session clock. The DM pass opens your Instagram inbox. Every break shows in the Log.")
+                    Text("A break turns blocking off and pauses the session clock. The DM pass opens your Instagram inbox. 30 s before a break ends you get a heads-up. Not back in Pit Lane 2 min after it ends, and the session crashes. Every break shows in the Log.")
                 }
                 Section {
                     NavigationLink("Set up blocking") { BlockingSetupView() }
@@ -326,7 +326,7 @@ struct BlockingSetupView: View {
                 Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")
             }
             Section("How it works") {
-                Text("During a session, opening a blocked app is a warning the first time, a crash after that. Blocked apps also bounce you back here whenever you are behind on a weekly goal. Catch up and they open normally.")
+                Text("During a session, opening a blocked app is a warning shot the first two times and a crash the third. Blocked apps also bounce you back here whenever you are behind on a weekly goal. Catch up and they open normally.")
                 Text("Need the bathroom or to answer a message? Take a pit stop or a DM pass first: the automation lets everything through while a break runs. Leave the automation on.")
                 Text("Open limits: outside a session, an app with a limit shows the shield. Stay on track pays a build minute. Open anyway uses one of the day's stops.")
                 Text("To stop blocking, delete the automation in Shortcuts. Deleting Pit Lane never locks an app.")
@@ -516,11 +516,14 @@ struct BounceView: View {
             VStack(spacing: 18) {
                 Spacer()
                 Image(systemName: "hand.raised.fill").font(.system(size: 56)).foregroundStyle(Theme.red)
-                Text(name.map { "\($0) is blocked" } ?? "Blocked").font(Theme.display(.largeTitle)).multilineTextAlignment(.center)
+                let shots = store.state.active?.violations ?? 0
+                Text(shots > 0 ? strikeText(shots).title : name.map { "\($0) is blocked" } ?? "Blocked")
+                    .font(Theme.display(.largeTitle)).multilineTextAlignment(.center)
                 if let a = store.state.active {
                     Text("\(Int(store.remaining(a) / 60) + 1) min left in this session").font(Theme.readout(.title2))
-                    Text("That was your free pass. Open a blocked app again and you crash.")
-                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    if shots > 0 {
+                        Text(strikeText(shots).body).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    }
                 } else if let b = behind {
                     Text(paceMessage(category: b.0.name, pace: b.1) ?? "You're behind on \(b.0.name).")
                         .font(.headline).multilineTextAlignment(.center).foregroundStyle(.secondary)

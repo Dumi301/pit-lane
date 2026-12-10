@@ -125,9 +125,21 @@ extension Garage {
     }
 }
 
-/// Grace rule: the first blocked-app open in a session only warns; any later one crashes.
+/// Three strikes: the first two blocked-app opens in a session are warning shots, the third crashes.
 enum Violation: Equatable { case warning, crash }
-func violation(afterPrior count: Int) -> Violation { count == 0 ? .warning : .crash }
+let warningShots = 2
+func violation(afterPrior count: Int) -> Violation { count < warningShots ? .warning : .crash }
+
+/// What the block screen says after `shots` warning shots this session.
+func strikeText(_ shots: Int) -> (title: String, body: String) {
+    shots <= 1 ? ("You sure?", "Warning shot. Open it twice more and you crash.")
+               : ("Last warning", "Second shot. Open it once more and you crash.")
+}
+
+/// A break that ran out: back in Pit Lane within this, or the session crashes. Pit Lane can't close
+/// Instagram, so not coming back is the only sign of staying in it.
+let overstayGrace: TimeInterval = 120
+func overstayed(passEnd: Date, now: Date) -> Bool { now > passEnd.addingTimeInterval(overstayGrace) }
 
 // MARK: - Weekly pace
 
@@ -202,7 +214,8 @@ func hours(_ minutes: Int) -> String {
 
 /// What the partner gets pinged about. Category, minutes and outcome only: never notes, apps or places.
 enum PartnerEvent: Equatable {
-    case crashed(category: String, minutes: Int)               // opened a blocked app twice
+    case crashed(category: String, minutes: Int)               // opened a blocked app three times
+    case overstayed(category: String, minutes: Int, kind: String)  // not back 2 min after a break ran out
     case gaveUp(category: String, minutes: Int, after: Int)
     case behind(category: String, owedMinutes: Int)            // pace hit .harsh
     case bikeDone(String)
@@ -218,7 +231,8 @@ struct PartnerAlert: Codable, Equatable {
 
 func partnerMessage(_ e: PartnerEvent) -> (title: String, body: String, tags: [String]) {
     switch e {
-    case let .crashed(c, m): ("Crashed", "Crashed a \(m)-min \(c) session. Opened a blocked app twice.", ["boom"])
+    case let .crashed(c, m): ("Crashed", "Crashed a \(m)-min \(c) session. Opened a blocked app three times.", ["boom"])
+    case let .overstayed(c, m, k): ("Crashed", "Crashed a \(m)-min \(c) session. Stayed out past a \(k.lowercased()).", ["boom"])
     case let .gaveUp(c, m, a): ("Bailed", "Bailed on a \(m)-min \(c) session at \(a) min.", ["checkered_flag"])
     case let .behind(c, o): ("Way off pace", "\(hours(o)) behind on \(c) this week. Time to chase.", ["warning"])
     case let .bikeDone(b): ("Bike finished", "Finished a \(b). 🏁", ["trophy"])

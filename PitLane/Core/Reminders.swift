@@ -44,6 +44,20 @@ enum Reminders {
             add(center, id: "timesup-\(key)", title: "1 min left on \(name)", body: "Box box. Close it and get back to work.", at: until.addingTimeInterval(-60), calendar: cal, seconds: true)
         }
 
+        // A break running out: heads-up 30 s before; with a session on, the 2-min overstay clock after.
+        if let p = state.pass {
+            let on = state.active != nil
+            var pings = [(p.end.addingTimeInterval(-30), "\(p.kind.label): 30 s left",
+                          on ? "Box box. Get back in Pit Lane." : "Box box. Blocking comes back on.")]
+            if on {
+                pings += [(p.end, "Break's over", "Back in Pit Lane within 2 min or the session crashes."),
+                          (p.end.addingTimeInterval(60), "1 min or you crash", "Open Pit Lane now.")]
+            }
+            for (i, ping) in pings.enumerated() where ping.0 > now {
+                add(center, id: "pass-\(i)", title: ping.1, body: ping.2, at: ping.0, calendar: cal, seconds: true)
+            }
+        }
+
         // Scheduled sessions: weekly repeating, tapping opens the start controls prefilled.
         for s in state.schedules ?? [] {
             let goal = state.categories.first { $0.id == s.categoryID } ?? state.categories.first

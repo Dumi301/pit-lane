@@ -6,7 +6,7 @@ import AppIntents
 struct BlockedAppOpenedIntent: AppIntent {
     static let title: LocalizedStringResource = "Blocked App Opened"
     static let description = IntentDescription(
-        "Tells Pit Lane a blocked app was opened. During a session: first time is a warning, after that you crash. Returns true during a session or when you are behind on a weekly goal, so the shortcut can bounce you back to Pit Lane. Returns false during a pit stop or DM pass. With App set, outside a session it applies that app's open limit from Goals."
+        "Tells Pit Lane a blocked app was opened. During a session: the first two opens are warnings, the third crashes. Returns true during a session or when you are behind on a weekly goal, so the shortcut can bounce you back to Pit Lane. Returns false during a pit stop or DM pass. With App set, outside a session it applies that app's open limit from Goals."
     )
     /// Background by default; brings Pit Lane forward itself when it blocks, so the automation needs no If.
     static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]

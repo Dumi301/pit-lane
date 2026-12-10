@@ -6,7 +6,12 @@ struct PitLaneApp: App {
     @State private var store = Store.shared
     @Environment(\.scenePhase) private var phase
 
-    init() { UNUserNotificationCenter.current().delegate = NotificationRouter.shared }   // before launch finishes, so taps aren't lost
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationRouter.shared   // before launch finishes, so taps aren't lost
+        // Here, not in .task: a background intent (a Siri pit stop) must still schedule the break notifications.
+        let store = Store.shared
+        if !store.demo { store.onChange = { [store] in Reminders.reschedule($0); LiveBridge.sync($0, store: store); FocusSync.sync($0, until: store.focusUntil) } }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -18,7 +23,6 @@ struct PitLaneApp: App {
                 .task {
                     guard !store.demo else { return }      // no permission alert over CI screenshots
                     Reminders.requestPermission()
-                    store.onChange = { [store] in Reminders.reschedule($0); LiveBridge.sync($0, store: store); FocusSync.sync($0, until: store.focusUntil) }
                     LiveBridge.sync(store.state, store: store)
                 }
         }
