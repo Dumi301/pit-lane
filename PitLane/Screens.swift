@@ -326,7 +326,7 @@ struct BlockingSetupView: View {
                 Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")
             }
             Section("How it works") {
-                Text("During a session, opening a blocked app is a warning shot the first two times and a crash the third. Blocked apps also bounce you back here whenever you are behind on a weekly goal. Catch up and they open normally.")
+                Text("During a session, opening a blocked app is a warning shot the first two times and a crash the third. A shot wears off after 20 min. Blocked apps also bounce you back here whenever you are behind on a weekly goal. Catch up and they open normally.")
                 Text("Need the bathroom or to answer a message? Take a pit stop or a DM pass first: the automation lets everything through while a break runs. Leave the automation on.")
                 Text("Open limits: outside a session, an app with a limit shows the shield. Stay on track pays a build minute. Open anyway uses one of the day's stops.")
                 Text("To stop blocking, delete the automation in Shortcuts. Deleting Pit Lane never locks an app.")
@@ -516,13 +516,17 @@ struct BounceView: View {
             VStack(spacing: 18) {
                 Spacer()
                 Image(systemName: "hand.raised.fill").font(.system(size: 56)).foregroundStyle(Theme.red)
-                let shots = store.state.active?.violations ?? 0
+                let live = store.shots(), shots = live.count
                 Text(shots > 0 ? strikeText(shots).title : name.map { "\($0) is blocked" } ?? "Blocked")
                     .font(Theme.display(.largeTitle)).multilineTextAlignment(.center)
                 if let a = store.state.active {
                     Text("\(Int(store.remaining(a) / 60) + 1) min left in this session").font(Theme.readout(.title2))
                     if shots > 0 {
                         Text(strikeText(shots).body).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                        if let first = live.first {
+                            Text("\(shots == 1 ? "It clears" : "One clears") in \(Int(first.addingTimeInterval(shotCooldown).timeIntervalSinceNow / 60) + 1) min")
+                                .font(Theme.readout(.subheadline)).foregroundStyle(.secondary)
+                        }
                     }
                 } else if let b = behind {
                     Text(paceMessage(category: b.0.name, pace: b.1) ?? "You're behind on \(b.0.name).")

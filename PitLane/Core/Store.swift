@@ -30,7 +30,7 @@ struct ActiveSession: Codable {
     var minutes: Int
     var categoryID: UUID
     var strict: Bool
-    var violations = 0
+    var shots: [Date]?          // warning shots fired (optional: saves from before the cool-off have none)
     var end: Date { start.addingTimeInterval(Double(minutes) * 60) }
 }
 
@@ -222,13 +222,17 @@ final class Store {
     }
 
     /// A blocked app was opened during the session (shield action or Shortcuts intent).
-    func blockedAppOpened() {
+    /// Warning shots still live in the running session.
+    func shots(now: Date = .now) -> [Date] { liveShots(state.active?.shots ?? [], now: now) }
+
+    func blockedAppOpened(now: Date = .now) {
         guard state.pass == nil, var a = state.active else { return }
-        switch violation(afterPrior: a.violations) {
+        let live = shots(now: now)
+        switch violation(afterPrior: live.count) {
         case .warning:
-            a.violations += 1
+            a.shots = live + [now]
             state.active = a
-            warning = strikeText(a.violations).body
+            warning = strikeText(live.count + 1).body
             save()
         case .crash:
             if state.settings.partnerAlerts?.crash ?? true {

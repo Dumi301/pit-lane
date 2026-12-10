@@ -125,15 +125,18 @@ extension Garage {
     }
 }
 
-/// Three strikes: the first two blocked-app opens in a session are warning shots, the third crashes.
+/// Three strikes: two live warning shots, the third open crashes. A shot wears off 20 min after it was
+/// fired, so one forgetful open late in a clean session is a warning again, not a crash.
 enum Violation: Equatable { case warning, crash }
 let warningShots = 2
+let shotCooldown: TimeInterval = 20 * 60
 func violation(afterPrior count: Int) -> Violation { count < warningShots ? .warning : .crash }
+func liveShots(_ shots: [Date], now: Date) -> [Date] { shots.filter { now.timeIntervalSince($0) < shotCooldown } }
 
 /// What the block screen says after `shots` warning shots this session.
 func strikeText(_ shots: Int) -> (title: String, body: String) {
-    shots <= 1 ? ("You sure?", "Warning shot. Open it twice more and you crash.")
-               : ("Last warning", "Second shot. Open it once more and you crash.")
+    shots <= 1 ? ("You sure?", "Warning shot. Two more within 20 min and you crash.")
+               : ("Last warning", "Second shot. One more and you crash.")
 }
 
 /// A break that ran out: back in Pit Lane within this, or the session crashes. Pit Lane can't close

@@ -115,9 +115,9 @@ struct StoreBreakTests {
         store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
         guard let a0 = store.state.active else { Issue.record("no session"); return }
         #expect(store.startPass(.dm, now: a0.start.addingTimeInterval(60)))
-        let before = store.state.active!.violations
+        let before = store.shots().count
         store.blockedAppOpened()                                    // on a pass: no warning, no crash
-        #expect(store.state.active?.violations == before)
+        #expect(store.shots().count == before)
         store.endPass(at: a0.start.addingTimeInterval(60 + 120))   // 2 min break
         #expect(abs(store.state.active!.end.timeIntervalSince(a0.end) - 120) < 0.001)
         store.giveUp()
@@ -127,10 +127,21 @@ struct StoreBreakTests {
     @Test func thirdBlockedOpenCrashes() {
         let store = Store.shared
         store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
-        store.blockedAppOpened(); store.blockedAppOpened()
-        #expect(store.state.active?.violations == 2)
-        store.blockedAppOpened()
+        let t = Date.now
+        store.blockedAppOpened(now: t); store.blockedAppOpened(now: t.addingTimeInterval(60))
+        #expect(store.shots(now: t.addingTimeInterval(60)).count == 2)
+        store.blockedAppOpened(now: t.addingTimeInterval(120))
         #expect(store.state.active == nil && store.state.sessions.first?.outcome == .crashed)
+    }
+
+    @Test func shotsWearOffAfterTwentyMinutes() {
+        let store = Store.shared
+        store.start(minutes: 60, categoryID: store.state.categories[0].id, strict: false)
+        let t = Date.now
+        store.blockedAppOpened(now: t); store.blockedAppOpened(now: t.addingTimeInterval(5 * 60))
+        store.blockedAppOpened(now: t.addingTimeInterval(55 * 60))       // both shots long gone: warning 1 again
+        #expect(store.state.active != nil && store.shots(now: t.addingTimeInterval(55 * 60)).count == 1)
+        store.giveUp()
     }
 
     @Test func backWithinGraceKeepsTheSessionOverstayCrashesIt() {
