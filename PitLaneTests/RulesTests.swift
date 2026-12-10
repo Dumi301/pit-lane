@@ -75,6 +75,14 @@ struct GarageTests {
         #expect(violation(afterPrior: 2) == .crash)
     }
 
+    @Test func overtimeRoundsDownToFiveAndCaps() {
+        let s = Date(timeIntervalSince1970: 1_000_000)
+        #expect(overtimeMinutes(from: s, to: s.addingTimeInterval(14 * 60), cap: 60) == 10)
+        #expect(overtimeMinutes(from: s, to: s.addingTimeInterval(4 * 60 + 59), cap: 60) == 0)
+        #expect(overtimeMinutes(from: s, to: s.addingTimeInterval(5 * 3600), cap: 60) == 60)
+        #expect(overtimeMinutes(from: s, to: s.addingTimeInterval(-60), cap: 60) == 0)
+    }
+
     @Test func overstayGraceIsTwoMinutes() {
         let end = Date(timeIntervalSince1970: 1_000_000)
         #expect(!overstayed(passEnd: end, now: end.addingTimeInterval(119)))
@@ -122,6 +130,23 @@ struct StoreBreakTests {
         #expect(abs(store.state.active!.end.timeIntervalSince(a0.end) - 120) < 0.001)
         store.giveUp()
         #expect(store.state.active == nil && store.state.pass == nil && t0 <= .now)
+    }
+
+    @Test func overtimeAddsToTheSessionUntilAnAppOpens() {
+        let store = Store.shared
+        store.endOvertime()
+        store.start(minutes: 60, categoryID: store.state.categories[0].id, strict: false)
+        guard let a = store.state.active else { Issue.record("no session"); return }
+        store.tick(now: a.end.addingTimeInterval(14 * 60))
+        #expect(store.state.active == nil && store.state.overtime != nil && store.lastEndedID == nil)
+        store.endOvertime(now: a.end.addingTimeInterval(14 * 60))
+        #expect(store.state.overtime == nil && store.state.sessions.first?.minutes == 70 && store.lastEndedID != nil)
+        store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
+        guard let b = store.state.active else { Issue.record("no session"); return }
+        store.tick(now: b.end.addingTimeInterval(5 * 3600))
+        store.tick(now: b.end.addingTimeInterval(5 * 3600))                          // past the cap: banks itself
+        #expect(store.state.overtime == nil && store.state.sessions.first?.minutes == 60)
+        store.lastEndedID = nil
     }
 
     @Test func thirdBlockedOpenCrashes() {

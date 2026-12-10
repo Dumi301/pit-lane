@@ -34,6 +34,13 @@ struct ActiveSession: Codable {
     var end: Date { start.addingTimeInterval(Double(minutes) * 60) }
 }
 
+/// A finished session still counting (see overtimeMinutes). `record` is the session it adds to.
+struct Overtime: Codable {
+    var start: Date
+    var cap: Int
+    var record: UUID
+}
+
 struct Settings: Codable {
     var failCost = FailCost.loseChapter
     var paceHour = 19
@@ -74,6 +81,7 @@ struct AppState: Codable {
     var questPaid: [String]?              // day keys the +10 was paid on, last 7 days
     var schedules: [Schedule]?
     var pledgedAt: Date?                  // first-launch hold-to-commit
+    var overtime: Overtime?
 }
 
 @MainActor @Observable
@@ -135,6 +143,7 @@ final class Store {
 
     func start(minutes: Int, categoryID: UUID, strict: Bool) {
         guard state.active == nil else { return }
+        endOvertime()
         if state.pass != nil { endPass() }
         state.active = ActiveSession(start: .now, minutes: minutes, categoryID: categoryID, strict: strict)
         save()
@@ -157,8 +166,30 @@ final class Store {
                 queuePartner(paceAlertID(category: c.id, now: now), .behind(category: c.name, owedMinutes: p.expectedMinutes - p.doneMinutes))
             }
         }
+        if let o = state.overtime, now >= o.start.addingTimeInterval(Double(o.cap) * 60) { endOvertime(now: now) }
         guard state.pass == nil, let a = state.active, now >= a.end else { return }
         end(a, outcome: .finished)
+        // Time's up, but the clock keeps going until an app opens; the "what did you get done" sheet waits for it.
+        if let id = lastEndedID {
+            state.overtime = Overtime(start: a.end, cap: a.minutes, record: id)
+            lastEndedID = nil
+            save()
+        }
+    }
+
+    /// Any app opened (Pit Lane included), Bank it, a new session or the cap: overtime goes on the session it followed.
+    func endOvertime(now: Date = .now) {
+        guard let o = state.overtime else { return }
+        state.overtime = nil
+        let m = overtimeMinutes(from: o.start, to: now, cap: o.cap)
+        if m > 0, let i = state.sessions.firstIndex(where: { $0.id == o.record }) {
+            state.sessions[i].minutes += m
+            let bikes = state.garage.bikesBuilt
+            state.garage.add(minutes: m)          // builds the bike, not the streak
+            bikeCheck(bikes)
+        }
+        lastEndedID = o.record
+        save()
     }
 
     /// Time left on the session; frozen while a pass is running.

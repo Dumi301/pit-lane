@@ -18,6 +18,7 @@ struct BlockedAppOpenedIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
         let store = Store.shared
         store.tick()
+        store.endOvertime()
         let inSession = store.state.active != nil
         if let app, !app.isEmpty, !inSession { return .result(value: store.appOpened(app)) }   // open limits
         store.blockedAppOpened()   // counts warning/crash only during a session, never on a pass
@@ -27,6 +28,18 @@ struct BlockedAppOpenedIntent: AppIntent {
         if block, !inSession || store.state.active != nil { store.bounce = app ?? ""; store.warning = nil }
         if block { try await continueInForeground(alwaysConfirm: false) }   // old If → Open App automations still work
         return .result(value: block)
+    }
+}
+
+/// The "any app" automation: every app ticked (Instagram can stay in its own). Ends overtime, nothing else.
+struct AnyAppOpenedIntent: AppIntent {
+    static let title: LocalizedStringResource = "Any App Opened"
+    static let description = IntentDescription("After a session's time is up, Pit Lane keeps counting overtime until you open any app. Run this from an App automation with every app ticked. It does nothing else.")
+    static let openAppWhenRun = false
+    @MainActor func perform() async throws -> some IntentResult {
+        Store.shared.tick()
+        Store.shared.endOvertime()
+        return .result()
     }
 }
 

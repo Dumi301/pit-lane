@@ -19,7 +19,7 @@ struct PitLaneApp: App {
                 .environment(store)
                 .preferredColorScheme(.dark)
                 .tint(Theme.red)
-                .onChange(of: phase) { if phase == .active, !store.demo { store.tick(); Reminders.reschedule(store.state); FocusSync.sync(store.state, until: store.focusUntil); Task { await store.flushPartner() } } }
+                .onChange(of: phase) { if phase == .active, !store.demo { store.tick(); store.endOvertime(); Reminders.reschedule(store.state); FocusSync.sync(store.state, until: store.focusUntil); Task { await store.flushPartner() } } }
                 .task {
                     guard !store.demo else { return }      // no permission alert over CI screenshots
                     Reminders.requestPermission()

@@ -184,6 +184,14 @@ func shouldBlock(inSession: Bool, paces: [Pace], onPass: Bool = false) -> Bool {
     !onPass && (inSession || paces.contains { $0.tone >= .firm })
 }
 
+// MARK: - Overtime
+
+/// After a session's time is up the clock keeps running until any app opens. Pays in whole 5 min,
+/// at most the session's own length (a phone left on the desk overnight doesn't build a bike).
+func overtimeMinutes(from start: Date, to now: Date, cap: Int) -> Int {
+    min(cap, Int(max(0, now.timeIntervalSince(start)) / 60) / 5 * 5)
+}
+
 // MARK: - Breaks
 
 enum PassKind: String, Codable {

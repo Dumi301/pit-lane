@@ -322,6 +322,9 @@ struct BlockingSetupView: View {
                 Text("Shortcuts → + → name it exactly Pit Lane Focus. Add Pit Lane → Focus Wanted. Add If → Focus Wanted is true. Inside the If: Pit Lane → Session End, then Set Focus → Pit Lane, On, Until Time → Session End. In Otherwise: Set Focus → Pit Lane, Off. Last, after End If, add Nothing, so the shortcut never asks to share a date.")
                 Text("Then turn on Settings → Blocking → Silence notifications. Starting a session flicks to Shortcuts for a second and back.")
             }
+            Section("Overtime") {
+                Text("When a session's time is up, Pit Lane keeps counting until you open any app, up to the session's length again, rounded down to 5 min. For that it needs a second automation: Shortcuts → Automation → + → App, tick every app except the blocked ones, Run Immediately, Notify off, action Pit Lane → Any App Opened.")
+            }
             Section("Auto-start a schedule") {
                 Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")
             }

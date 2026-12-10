@@ -34,6 +34,8 @@ struct PitView: View {
                                 if let p = store.state.pass { onBreak(p, a, now: ctx.date) } else { running(a, now: ctx.date) }
                             } else if let p = store.state.pass {
                                 breakOnly(p, now: ctx.date)
+                            } else if let o = store.state.overtime {
+                                overtime(o, now: ctx.date)
                             } else {
                                 VStack(alignment: .leading, spacing: 28) {
                                     setup                       // Start stays first: one thumb, three seconds
@@ -275,6 +277,24 @@ struct PitView: View {
             }
             .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
             .lineLimit(1).minimumScaleFactor(0.7)
+        }
+    }
+
+    // MARK: overtime
+
+    private func overtime(_ o: Overtime, now: Date) -> some View {
+        let m = overtimeMinutes(from: o.start, to: now, cap: o.cap)
+        return VStack(alignment: .leading, spacing: 16) {
+            Label("Overtime", systemImage: "stopwatch.fill").font(.headline).foregroundStyle(.green)
+            Text("+" + clock(now.timeIntervalSince(o.start)))
+                .font(.system(size: bigDigits * 1.15, weight: .bold).monospacedDigit().width(.condensed))
+                .foregroundStyle(.green)
+                .contentTransition(.numericText())
+            Text("+\(m) min banked · max \(o.cap) · opening any app stops it").font(.headline).foregroundStyle(.secondary)
+            Button { store.endOvertime() } label: {
+                Label("Bank it", systemImage: "flag.checkered").font(.title3.weight(.bold)).frame(maxWidth: .infinity).padding(.vertical, 10)
+            }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
         }
     }
 
