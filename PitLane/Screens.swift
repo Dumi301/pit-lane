@@ -325,6 +325,9 @@ struct BlockingSetupView: View {
             Section("Overtime") {
                 Text("When a session's time is up, Pit Lane keeps counting until you open any app, up to the session's length again, rounded down to 5 min. For that it needs a second automation: Shortcuts → Automation → + → App, tick every app except the blocked ones, Run Immediately, Notify off, action Pit Lane → Any App Opened, then If Result is true → Set Focus → Pit Lane, Off.")
             }
+            Section("End of a break") {
+                Text("Pit Lane can't close Instagram when a pit stop, DM pass or Open anyway runs out. This automation pulls you back: Shortcuts → Automation → + → Notification, app Pit Lane, Add Filter → Title contains over. Action: Open App → Pit Lane.")
+            }
             Section("Auto-start a schedule") {
                 Text("Shortcuts → Automation → + → Time of Day. Pick the time and days, choose Run Immediately, then add Pit Lane → Start Focus Session with the minutes and goal. The session starts with no tap.")
             }
