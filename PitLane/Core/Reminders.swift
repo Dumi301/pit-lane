@@ -38,24 +38,26 @@ enum Reminders {
             add(center, id: "pace-\(day)", title: "Pit Lane", body: body, at: fire, calendar: cal)
         }
 
-        // Pit Lane can't close another app. The "Pit Lane Break Over" automation can: a notification from
-        // Pit Lane whose title contains "over" opens Pit Lane. Keep "over" in the end-of-break titles below.
-        // "Open anyway" window: a heads-up a minute before, then the one that pulls you out.
+        // "Open anyway" window: a heads-up a minute before, then the pings that pull you out (see endPings).
         for (key, until) in state.allowUntil ?? [:] where until > now {
             let name = state.intentions?.first { $0.key == key }?.app ?? key
             if until.addingTimeInterval(-60) > now {
                 add(center, id: "timesup-\(key)", title: "1 min left on \(name)", body: "Box box. Close it and get back to work.", at: until.addingTimeInterval(-60), calendar: cal, seconds: true)
             }
-            add(center, id: "timesover-\(key)", title: "Time's over on \(name)", body: "Back to work.", at: until, calendar: cal, seconds: true)
+            for (i, ping) in endPings(end: until, title: windowOverTitle(name), body: { _ in "Back to work." }).enumerated() where ping.0 > now {
+                add(center, id: "timesover-\(key)-\(i)", title: ping.1, body: ping.2, at: ping.0, calendar: cal, seconds: true)
+            }
         }
 
         // A break running out: heads-up 30 s before; with a session on, the 2-min overstay clock after.
         if let p = state.pass {
             let on = state.active != nil
-            var pings = [(p.end.addingTimeInterval(-30), "\(p.kind.label): 30 s left",
-                          on ? "Box box. Get back in Pit Lane." : "Box box. Blocking comes back on."),
-                         (p.end, "Break's over", on ? "Back in Pit Lane within 2 min or the session crashes." : "Blocking is back on.")]
-            if on { pings.append((p.end.addingTimeInterval(60), "1 min or you crash", "Open Pit Lane now.")) }
+            let pings: [(Date, String, String)] = [(p.end.addingTimeInterval(-30), "\(p.kind.label): 30 s left",
+                          on ? "Box box. Get back in Pit Lane." : "Box box. Blocking comes back on.")]
+                + endPings(end: p.end, title: breakOverTitle) { m in
+                    !on ? "Blocking is back on." : m == 0 ? "Back in Pit Lane within 2 min or the session crashes."
+                        : m == 1 ? "1 min or you crash. Open Pit Lane now." : "You stayed out. The session crashed."
+                }
             for (i, ping) in pings.enumerated() where ping.0 > now {
                 add(center, id: "pass-\(i)", title: ping.1, body: ping.2, at: ping.0, calendar: cal, seconds: true)
             }

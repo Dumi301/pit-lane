@@ -83,6 +83,14 @@ struct GarageTests {
         #expect(overtimeMinutes(from: s, to: s.addingTimeInterval(-60), cap: 60) == 0)
     }
 
+    @Test func endPingsSayOverAndKeepComing() {
+        let end = Date(timeIntervalSince1970: 1_000_000)
+        let p = endPings(end: end, title: breakOverTitle) { "\($0)" }
+        #expect(p.count == overPingFollowUps + 1 && p.first?.0 == end && p[1].0 == end.addingTimeInterval(60) && p.last?.2 == "\(overPingFollowUps)")
+        // The "Pit Lane Break Over" automation matches titles containing "over".
+        #expect(breakOverTitle.contains("over") && windowOverTitle("Instagram").contains("over"))
+    }
+
     @Test func overstayGraceIsTwoMinutes() {
         let end = Date(timeIntervalSince1970: 1_000_000)
         #expect(!overstayed(passEnd: end, now: end.addingTimeInterval(119)))

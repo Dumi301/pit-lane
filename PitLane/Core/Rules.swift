@@ -144,6 +144,18 @@ func strikeText(_ shots: Int) -> (title: String, body: String) {
 let overstayGrace: TimeInterval = 120
 func overstayed(passEnd: Date, now: Date) -> Bool { now > passEnd.addingTimeInterval(overstayGrace) }
 
+/// What fires when a break or an "Open anyway" window runs out. Every title contains "over": the user's
+/// "Pit Lane Break Over" automation (notification from Pit Lane, title contains "over" → Open Pit Lane)
+/// keys on it, since Pit Lane can't close another app itself. A locked phone can't be pulled out, so it
+/// keeps pinging each minute and the first ping after unlock does it. Opening Pit Lane cancels the rest.
+/// ponytail: 5 follow-ups; a phone unlocked 6+ min late stays in the app until its next app switch.
+let overPingFollowUps = 5
+let breakOverTitle = "Break's over"
+func windowOverTitle(_ app: String) -> String { "Time's over on \(app)" }
+func endPings(end: Date, title: String, body: (Int) -> String) -> [(Date, String, String)] {
+    (0...overPingFollowUps).map { m in (end.addingTimeInterval(Double(m) * 60), title, body(m)) }
+}
+
 // MARK: - Weekly pace
 
 /// Week = Monday 00:00 → next Monday 00:00 (local time).

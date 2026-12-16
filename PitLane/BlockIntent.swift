@@ -22,10 +22,11 @@ struct BlockedAppOpenedIntent: AppIntent {
         let inSession = store.state.active != nil
         if let app, !app.isEmpty, !inSession { return .result(value: store.appOpened(app)) }   // open limits
         store.blockedAppOpened()   // counts warning/crash only during a session, never on a pass
-        await store.flushPartner() // send before iOS suspends the background process (5 s cap per alert)
         let block = shouldBlock(inSession: inSession, paces: store.paces(), onPass: store.state.pass != nil)
         // Land on the block screen, not the plain Pit tab. A crash has its own result sheet instead.
+        // Before any await: a warning left set across one starts its alert, and the cover never shows.
         if block, !inSession || store.state.active != nil { store.bounce = app ?? ""; store.warning = nil }
+        await store.flushPartner() // send before iOS suspends the background process (5 s cap per alert)
         if block { try await continueInForeground(alwaysConfirm: false) }   // old If → Open App automations still work
         return .result(value: block)
     }
