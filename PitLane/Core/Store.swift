@@ -82,6 +82,12 @@ struct AppState: Codable {
     var schedules: [Schedule]?
     var pledgedAt: Date?                  // first-launch hold-to-commit
     var overtime: Overtime?
+    var clock: ClockAnchor?               // wall time vs monotonic time at the last save (see syncClock)
+}
+
+struct ClockAnchor: Codable {
+    var wall: Date
+    var mono: TimeInterval
 }
 
 @MainActor @Observable
@@ -121,6 +127,7 @@ final class Store {
     }
 
     private func save() {
+        state.clock = ClockAnchor(wall: .now, mono: Self.mono())
         if !demo { try? JSONEncoder().encode(state).write(to: Self.fileURL, options: .atomic) }
         onChange?(state)
     }
@@ -149,8 +156,31 @@ final class Store {
         save()
     }
 
+    /// Seconds since boot, counting sleep (CLOCK_MONOTONIC_RAW = mach_continuous_time). Changing the iPhone's time doesn't move it.
+    nonisolated static func mono() -> TimeInterval { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
+
+    /// The iPhone's time was changed by hand: move what's running by the same amount, so a session, break,
+    /// overtime or open window still runs on real time. save() re-anchors after every change.
+    /// ponytail: day and week counters (pit stops left, weekly pace) still follow the changed clock.
+    func syncClock(now: Date = .now, mono: TimeInterval = Store.mono()) {
+        guard let c = state.clock else { return }
+        let d = clockSkew(anchorWall: c.wall, anchorMono: c.mono, now: now, mono: mono)
+        guard d != 0 else { return }
+        if var a = state.active { a.start += d; a.shots = a.shots?.map { $0 + d }; state.active = a }
+        if var p = state.pass {
+            p.start += d; p.end += d; state.pass = p
+            if var list = state.passes, !list.isEmpty { list[list.count - 1] = p; state.passes = list }
+        }
+        state.overtime?.start += d
+        state.allowUntil = state.allowUntil?.mapValues { $0 + d }
+        save()
+    }
+
     /// Call on every foreground / tick: expires a pass, then finishes the session once its time is up.
-    func tick(now: Date = .now) {
+    /// No `now` = real time, so it first undoes a hand-changed clock (tests pass their own `now`).
+    func tick(now: Date? = nil) {
+        if now == nil { syncClock() }
+        let now = now ?? .now
         if let p = state.pass, now >= p.end {
             endPass(at: p.end)
             if overstayed(passEnd: p.end, now: now), let a = state.active {
@@ -235,8 +265,11 @@ final class Store {
     // MARK: manual time
 
     /// Time done away from the timer. Counts toward goals and the build, not the streak.
-    func logManual(minutes: Int, categoryID: UUID, endingAt end: Date = .now, note: String = "") {
-        guard minutes > 0 else { return }
+    @discardableResult
+    func logManual(minutes: Int, categoryID: UUID, endingAt end: Date = .now, note: String = "", now: Date = .now) -> Bool {
+        let taken = state.sessions.filter { $0.outcome == .finished }.map { $0.start..<$0.start.addingTimeInterval(Double($0.minutes) * 60) }
+            + (state.active.map { [$0.start..<max($0.start, now)] } ?? [])
+        guard canLog(minutes: minutes, end: end, taken: taken, now: now) else { return false }
         let rec = SessionRecord(start: end.addingTimeInterval(-Double(minutes) * 60), minutes: minutes,
                                 categoryID: categoryID, outcome: .finished, note: note, manual: true)
         state.sessions.append(rec)
@@ -245,6 +278,7 @@ final class Store {
         state.garage.add(minutes: minutes)
         bikeCheck(bikes)
         save()
+        return true
     }
 
     func giveUp() {

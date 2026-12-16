@@ -95,6 +95,7 @@ struct StartSessionIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = Store.shared
+        store.tick()
         guard store.state.active == nil else { return .result(dialog: "A session is already running.") }
         guard let id = goal?.id ?? store.state.categories.first?.id else { return .result(dialog: "Add a goal first.") }
         store.start(minutes: minutes, categoryID: id, strict: false)
@@ -109,7 +110,9 @@ struct LogTimeIntent: AppIntent {
     @Parameter(title: "Goal") var goal: CategoryEntity
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        Store.shared.logManual(minutes: minutes, categoryID: goal.id)
+        guard Store.shared.logManual(minutes: minutes, categoryID: goal.id) else {
+            return .result(dialog: "That overlaps time already logged or timed, or reaches back more than 24 hours.")
+        }
         return .result(dialog: "Logged \(hours(minutes)) of \(goal.name).")
     }
 }

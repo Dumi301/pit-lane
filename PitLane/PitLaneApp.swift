@@ -46,9 +46,12 @@ struct RootView: View {
             Tab("Settings", systemImage: "gearshape", value: 4) { SettingsView() }
         }
         .onChange(of: store.prefill) { if store.prefill != nil { tab = 0 } }
-        .overlay { if store.needsPledge { PledgeView { tab = 2 } } }   // overlay, not a cover: the shield owns the cover
-        .fullScreenCover(isPresented: Binding(get: { store.state.pendingShield != nil || store.bounce != nil }, set: { _ in })) {
-            if store.state.pendingShield != nil { ShieldView() } else { BounceView() }
+        // Overlays, not a fullScreenCover: the blocking intent sets these while Pit Lane is still in the
+        // background, and a cover asked for then never showed on the phone.
+        .overlay {
+            if store.needsPledge { PledgeView { tab = 2 } }
+            else if store.state.pendingShield != nil { ShieldView() }
+            else if store.bounce != nil { BounceView() }
         }
     }
 }

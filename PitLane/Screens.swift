@@ -218,6 +218,7 @@ struct LogTimeSheet: View {
     @State private var minutes = 60
     @State private var end = Date.now
     @State private var note = ""
+    @State private var refused = false
 
     var body: some View {
         NavigationStack {
@@ -232,8 +233,11 @@ struct LogTimeSheet: View {
                         Text(minutes >= 60 ? "\(minutes / 60)h \(String(format: "%02d", minutes % 60))m" : "\(minutes)m").font(Theme.readout(.body))
                     }
                 }
-                DatePicker("Finished", selection: $end, in: ...Date.now)
+                DatePicker("Finished", selection: $end, in: Date.now.addingTimeInterval(-24 * 3600)...Date.now)
                 TextField("What did you do?", text: $note)
+                if refused {
+                    Text("That overlaps time already logged or timed, or reaches back more than 24 h.").foregroundStyle(Theme.red)
+                }
                 Section {
                     Text("Counts toward your weekly goal and the bike. The streak only counts timed sessions.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -245,8 +249,8 @@ struct LogTimeSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Log") {
-                        if let id = categoryID { store.logManual(minutes: minutes, categoryID: id, endingAt: end, note: note) }
-                        dismiss()
+                        guard let id = categoryID else { return }
+                        if store.logManual(minutes: minutes, categoryID: id, endingAt: end, note: note) { dismiss() } else { refused = true }
                     }
                     .disabled(categoryID == nil)
                 }

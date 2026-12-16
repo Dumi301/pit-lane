@@ -156,6 +156,27 @@ func endPings(end: Date, title: String, body: (Int) -> String) -> [(Date, String
     (0...overPingFollowUps).map { m in (end.addingTimeInterval(Double(m) * 60), title, body(m)) }
 }
 
+// MARK: - Cheat guards
+
+/// How far the iPhone's clock was moved by hand since the anchor: wall time against a clock that ignores
+/// Settings → Date & Time. 0 for normal drift, or after a reboot reset the monotonic clock.
+/// ponytail: reboot, then change the clock, still slips through; closing that needs a server's time.
+let clockTolerance: TimeInterval = 60
+func clockSkew(anchorWall: Date, anchorMono: TimeInterval, now: Date, mono: TimeInterval) -> TimeInterval {
+    let monoElapsed = mono - anchorMono
+    guard monoElapsed >= 0 else { return 0 }
+    let skew = now.timeIntervalSince(anchorWall) - monoElapsed
+    return abs(skew) > clockTolerance ? skew : 0
+}
+
+/// Hand-logged time has to fit in the last 24 h and not overlap time already logged or being timed,
+/// so you can't log more hours than actually passed.
+func canLog(minutes: Int, end: Date, taken: [Range<Date>], now: Date) -> Bool {
+    let start = end.addingTimeInterval(-Double(minutes) * 60)
+    return minutes > 0 && end <= now.addingTimeInterval(60) && start >= now.addingTimeInterval(-24 * 3600)
+        && !taken.contains { $0.overlaps(start..<end) }
+}
+
 // MARK: - Weekly pace
 
 /// Week = Monday 00:00 → next Monday 00:00 (local time).

@@ -196,9 +196,13 @@ struct StoreBreakTests {
         let store = Store.shared
         let id = store.state.categories[0].id
         let before = store.doneMinutesThisWeek(id)
-        store.logManual(minutes: 60, categoryID: id)
-        #expect(store.doneMinutesThisWeek(id) == before + 60)
+        // Shared store: take the first free hour in the last 24 h, and count it only if it falls in this week.
+        let end = (1...22).map { Date.now.addingTimeInterval(-Double($0) * 3600) }.first { store.logManual(minutes: 60, categoryID: id, endingAt: $0) }
+        guard let end else { Issue.record("no free hour to log"); return }
+        #expect(store.doneMinutesThisWeek(id) == before + (end.addingTimeInterval(-3600) >= weekStart(of: .now) ? 60 : 0))
         #expect(store.state.sessions.contains { $0.manual == true && $0.minutes == 60 })
+        #expect(!store.logManual(minutes: 60, categoryID: id, endingAt: end))                      // same hour twice
+        #expect(!store.logManual(minutes: 60, categoryID: id, endingAt: .now.addingTimeInterval(-24 * 3600)))  // too old
     }
 
     @Test func oldSavesStillDecode() throws {
@@ -524,6 +528,25 @@ struct ScheduleStoreTests {
         store.deleteSchedules(store.state.schedules!.map(\.id))
         #expect(store.state.schedules?.isEmpty == true)
     }
+}
+
+@Test func clockChangedByHandIsCaughtDriftIsNot() {
+    let t = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(clockSkew(anchorWall: t, anchorMono: 100, now: t.addingTimeInterval(600 + 7200), mono: 700) == 7200)   // clock +2 h
+    #expect(clockSkew(anchorWall: t, anchorMono: 100, now: t.addingTimeInterval(600 - 3600), mono: 700) == -3600)  // clock -1 h
+    #expect(clockSkew(anchorWall: t, anchorMono: 100, now: t.addingTimeInterval(630), mono: 700) == 0)             // NTP drift
+    #expect(clockSkew(anchorWall: t, anchorMono: 100, now: t.addingTimeInterval(9000), mono: 5) == 0)              // rebooted
+}
+
+@Test func handLoggedTimeFitsInTheLastDayWithoutOverlap() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000), h: TimeInterval = 3600
+    let timed = [now.addingTimeInterval(-3 * h)..<now.addingTimeInterval(-2 * h)]
+    #expect(canLog(minutes: 60, end: now, taken: timed, now: now))
+    #expect(canLog(minutes: 60, end: now.addingTimeInterval(-3 * h), taken: timed, now: now))           // touches, doesn't overlap
+    #expect(!canLog(minutes: 90, end: now.addingTimeInterval(-h), taken: timed, now: now))              // overlaps the timed hour
+    #expect(!canLog(minutes: 600, end: now.addingTimeInterval(-15 * h), taken: [], now: now))           // starts 25 h back
+    #expect(!canLog(minutes: 60, end: now.addingTimeInterval(2 * h), taken: [], now: now))              // in the future
+    #expect(!canLog(minutes: 0, end: now, taken: [], now: now))
 }
 
 @Test func paceMessageDropsTheHeadInARow() {
