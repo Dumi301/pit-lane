@@ -22,7 +22,7 @@ struct Pass: Codable, Equatable {
     var kind: PassKind
     var start: Date
     var end: Date
-    static let pitStopMinutes = 20, pitStopsPerDay = 3, dmMinutes = 5
+    static let pitStopMinutes = 20, pitStopsPerDay = 3, dmMinutes = 5, dmPerSession = 3
 }
 
 struct ActiveSession: Codable {
@@ -31,6 +31,7 @@ struct ActiveSession: Codable {
     var categoryID: UUID
     var strict: Bool
     var shots: [Date]?          // warning shots fired (optional: saves from before the cool-off have none)
+    var dmPasses: Int?          // DM passes taken (optional: older saves have none)
     var end: Date { start.addingTimeInterval(Double(minutes) * 60) }
 }
 
@@ -242,9 +243,14 @@ final class Store {
                              startsToday: (state.passes ?? []).filter { $0.kind == .pitStop }.map(\.start), now: now)
     }
 
+    /// DM passes left in the running session; nil outside a session (no cap there).
+    /// ponytail: outside a session DM passes stay unlimited; cap them if behind-on-goal blocking gets dodged that way.
+    func dmPassesLeft() -> Int? { state.active.map { max(0, Pass.dmPerSession - ($0.dmPasses ?? 0)) } }
+
     @discardableResult
     func startPass(_ kind: PassKind, now: Date = .now) -> Bool {
-        guard state.pass == nil, kind == .dm || pitStopsLeft(now: now) > 0 else { return false }
+        guard state.pass == nil, kind == .dm ? (dmPassesLeft() ?? 1) > 0 : pitStopsLeft(now: now) > 0 else { return false }
+        if kind == .dm, var a = state.active { a.dmPasses = (a.dmPasses ?? 0) + 1; state.active = a }
         let p = Pass(kind: kind, start: now, end: now.addingTimeInterval(Double(kind == .dm ? Pass.dmMinutes : Pass.pitStopMinutes) * 60))
         state.pass = p
         state.passes = (state.passes ?? []) + [p]

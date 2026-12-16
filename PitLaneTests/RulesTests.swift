@@ -125,6 +125,20 @@ struct PaceTests {
 
 @MainActor
 struct StoreBreakTests {
+    @Test func threeDMPassesASession() {
+        let store = Store.shared
+        store.start(minutes: 30, categoryID: store.state.categories[0].id, strict: false)
+        guard let a = store.state.active else { Issue.record("no session"); return }
+        for i in 0..<Pass.dmPerSession {
+            let t = a.start.addingTimeInterval(Double(i) * 60)
+            #expect(store.startPass(.dm, now: t))
+            store.endPass(at: t.addingTimeInterval(30))
+        }
+        #expect(store.dmPassesLeft() == 0 && !store.startPass(.dm, now: a.start.addingTimeInterval(600)))   // 4th refused
+        store.giveUp()
+        #expect(store.dmPassesLeft() == nil)                                                                  // no cap outside a session
+    }
+
     @Test func breakPausesSessionAndBlocksNothing() {
         let store = Store.shared
         let t0 = Date.now

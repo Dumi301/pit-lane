@@ -278,7 +278,7 @@ struct SettingsView: View {
                 }
                 Section {
                     LabeledContent("Pit stop", value: "\(Pass.pitStopMinutes) min · \(Pass.pitStopsPerDay) a day")
-                    LabeledContent("DM pass", value: "\(Pass.dmMinutes) min · any time")
+                    LabeledContent("DM pass", value: "\(Pass.dmMinutes) min · \(Pass.dmPerSession) a session")
                 } header: { Text("Breaks") } footer: {
                     Text("A break turns blocking off and pauses the session clock. The DM pass opens your Instagram inbox. 30 s before a break ends you get a heads-up. Not back in Pit Lane 2 min after it ends, and the session crashes. Every break shows in the Log.")
                 }

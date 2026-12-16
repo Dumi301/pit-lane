@@ -245,10 +245,12 @@ struct PitView: View {
         }
         .disabled(left == 0)
         .accessibilityLabel("Pit stop, \(left) left today")
-        Button { store.startPass(.dm); if store.state.settings.focusShortcut != true { openInstagramInbox() } } label: {   // with Focus on, the shortcut lands in the inbox
-            Label("DMs", systemImage: "bubble.left").frame(maxWidth: .infinity)
+        let dms = store.dmPassesLeft()
+        Button { if store.startPass(.dm), store.state.settings.focusShortcut != true { openInstagramInbox() } } label: {   // with Focus on, the shortcut lands in the inbox
+            Label(dms.map { "DMs · \($0)" } ?? "DMs", systemImage: "bubble.left").frame(maxWidth: .infinity)
         }
-        .accessibilityLabel("DM pass, 5 minutes")
+        .disabled(dms == 0)
+        .accessibilityLabel("DM pass, 5 minutes" + (dms.map { ", \($0) left this session" } ?? ""))
     }
 
     // MARK: running

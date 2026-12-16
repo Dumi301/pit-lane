@@ -132,11 +132,13 @@ struct PitStopIntent: AppIntent {
 
 struct DMPassIntent: AppIntent {
     static let title: LocalizedStringResource = "DM Pass"
-    static let description = IntentDescription("Five minutes to answer messages without crashing the session.")
+    static let description = IntentDescription("Five minutes to answer messages without crashing the session. Three a session.")
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = Store.shared
         store.tick()
-        guard store.startPass(.dm) else { return .result(dialog: "You're already on a break.") }
+        guard store.startPass(.dm) else {
+            return .result(dialog: store.state.pass != nil ? "You're already on a break." : "No DM passes left this session.")
+        }
         return .result(dialog: "5 minutes for DMs.")
     }
 }
